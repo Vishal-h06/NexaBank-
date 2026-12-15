@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --nb-bg: #F5F7FA;
+  --nb-surface: #FFFFFF;
+  --nb-surface-subtle: #F5F7FA;
+  --nb-surface-hover: #EDF1F7;
+  --nb-input: #FFFFFF;
+  --nb-ink: #172B43;
+  --nb-muted: #718096;
+  --nb-primary: #142B4A;
+  --nb-secondary: #203D60;
+  --nb-brand-text: #142B4A;
+  --nb-link: #203D60;
+  --nb-border: #E6EBF1;
+  --nb-success: #168C65;
+  --nb-warning: #B47B1E;
+  --nb-error: #D9534F;
+  --nb-chart-debit: #142B4A;
+}
+
+.dark {
+  --nb-bg: #0B1320;
+  --nb-surface: #111C2D;
+  --nb-surface-subtle: #162438;
+  --nb-surface-hover: #1C2E47;
+  --nb-input: #0D1726;
+  --nb-ink: #EDF2F7;
+  --nb-muted: #94A3B8;
+  --nb-primary: #2B5486;
+  --nb-secondary: #35649D;
+  --nb-brand-text: #F1F5F9;
+  --nb-link: #8AB4E8;
+  --nb-border: #22324A;
+  --nb-success: #34C394;
+  --nb-warning: #E6AC42;
+  --nb-error: #F06B67;
+  --nb-chart-debit: #6B9BD2;
+}
+
+@theme {
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-nexa-primary: var(--nb-primary);
+  --color-nexa-secondary: var(--nb-secondary);
+  --color-nexa-bg: var(--nb-bg);
+  --color-nexa-surface: var(--nb-surface);
+  --color-nexa-ink: var(--nb-ink);
+  --color-nexa-muted: var(--nb-muted);
+  --color-nexa-success: var(--nb-success);
+  --color-nexa-warning: var(--nb-warning);
+  --color-nexa-error: var(--nb-error);
+  --color-nexa-border: var(--nb-border);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--nb-bg);
+    color: var(--nb-ink);
+    overflow-x: hidden;
+  }
+
+  input,
+  select,
+  textarea {
+    background-color: var(--nb-input);
+    color: var(--nb-ink);
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--nb-link);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #172B43 !important;
+  }
+
+  .print-container {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+}

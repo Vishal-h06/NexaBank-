@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NexaBank – Online Banking Transaction and Notification System</title>
+    <meta
+      name="description"
+      content="A production-style educational internet banking portal and administrative console featuring INR fund transfers, transaction ledgers, printable statements, and automated notifications."
+    />
+    <meta property="og:title" content="NexaBank – Online Banking Transaction and Notification System" />
+    <meta
+      property="og:description"
+      content="Educational digital banking portal and admin console with INR transfers, IFSC verification, transaction statements, and automated alerts."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('nexabank_theme_mode') === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[var(--nb-bg)] text-[var(--nb-ink)] antialiased selection:bg-[#142B4A]/20 dark:selection:bg-[#8AB4E8]/25">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

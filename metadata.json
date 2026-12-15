@@ -1,0 +1,8 @@
+{
+  "name": "NexaBank – Online Banking Transaction and Notification System",
+  "description": "A production-style educational internet banking portal and administrative console featuring INR fund transfers, transaction ledgers, printable statements, and automated notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
