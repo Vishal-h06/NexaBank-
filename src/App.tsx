@@ -18,6 +18,7 @@ import { TransactionsView } from './components/customer/TransactionsView';
 import { TransferView } from './components/customer/TransferView';
 import { AppShell } from './components/layout/AppShell';
 import { CashActionModal } from './components/shared/CashActionModal';
+import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { ReceiptDrawer } from './components/shared/ReceiptDrawer';
 import { ToastStack } from './components/shared/ToastStack';
 import { BankingProvider, useBanking } from './context/BankingContext';
@@ -179,10 +180,12 @@ const NexaBankRouter: React.FC = () => {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <BankingProvider>
-        <NexaBankRouter />
-      </BankingProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <BankingProvider>
+          <NexaBankRouter />
+        </BankingProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }

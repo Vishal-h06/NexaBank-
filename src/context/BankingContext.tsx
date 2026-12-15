@@ -140,7 +140,17 @@ function loadInitialStore(): BankingStore {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createSeedStore();
     const parsed = JSON.parse(raw) as BankingStore;
-    if (!parsed || parsed.version !== STORE_VERSION || !Array.isArray(parsed.users)) {
+    if (
+      !parsed ||
+      parsed.version !== STORE_VERSION ||
+      !Array.isArray(parsed.users) ||
+      !Array.isArray(parsed.accounts) ||
+      !Array.isArray(parsed.transactions) ||
+      !Array.isArray(parsed.beneficiaries) ||
+      !Array.isArray(parsed.notifications) ||
+      !Array.isArray(parsed.auditLogs) ||
+      !Array.isArray(parsed.supportTickets)
+    ) {
       return createSeedStore();
     }
     return parsed;
