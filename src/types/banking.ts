@@ -155,9 +155,26 @@ export type AdminNavId =
   | 'admin_activity'
   | 'admin_notifications';
 
+export type NotificationSoundType =
+  | 'deposit'
+  | 'withdraw'
+  | 'transfer'
+  | 'login'
+  | 'logout'
+  | 'beneficiary'
+  | 'security'
+  | 'support'
+  | 'export'
+  | 'admin'
+  | 'success'
+  | 'error'
+  | 'warning'
+  | 'info';
+
 export interface ToastItem {
   id: string;
   type: 'success' | 'error' | 'warning' | 'info';
+  sound?: NotificationSoundType;
   title: string;
   description?: string;
 }

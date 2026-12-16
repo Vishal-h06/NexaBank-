@@ -100,6 +100,7 @@ export const StatementsView: React.FC = () => {
     );
     pushToast({
       type: 'success',
+      sound: 'export',
       title: 'Statement CSV downloaded',
       description: `${statementTxs.length} settled ledger rows exported.`,
     });

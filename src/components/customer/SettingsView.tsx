@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import { Lock, Moon, RotateCcw, Save, Shield, Sun, User as UserIcon } from 'lucide-react';
+import { Lock, Moon, RotateCcw, Save, Shield, Sun, User as UserIcon, Volume2, VolumeX } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { formatINR, maskAccountNumber } from '../../utils/formatters';
 
 export const SettingsView: React.FC = () => {
-  const { currentUser, userAccounts, updateProfile, updateSecuritySettings, resetDemoData, pushToast } =
-    useBanking();
+  const {
+    currentUser,
+    userAccounts,
+    updateProfile,
+    updateSecuritySettings,
+    resetDemoData,
+    pushToast,
+    soundEnabled,
+    setSoundEnabled,
+  } = useBanking();
   const { theme, setTheme } = useTheme();
 
   const [fullName, setFullName] = useState(currentUser?.fullName ?? '');
@@ -138,6 +146,95 @@ export const SettingsView: React.FC = () => {
               <Moon className="w-3.5 h-3.5" />
               <span>Dark Mode</span>
             </button>
+          </div>
+        </div>
+
+        <div className="mt-5 pt-5 border-t border-[var(--nb-border)] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Notification Sounds</h3>
+              <p className="text-xs text-[var(--nb-muted)] mt-1">
+                Distinct audio chimes play for deposits, withdrawals, transfers, security updates, and alerts.
+              </p>
+            </div>
+
+            <div
+              className="inline-flex items-center p-1 bg-[var(--nb-surface-subtle)] border border-[var(--nb-border)] rounded-md self-start sm:self-auto"
+              role="radiogroup"
+              aria-label="Notification sound preference"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={soundEnabled}
+                onClick={() => {
+                  if (!soundEnabled) {
+                    setSoundEnabled(true);
+                    pushToast({
+                      type: 'info',
+                      title: 'Notification sound enabled',
+                      description: 'Distinct audio chimes will play for banking events.',
+                    });
+                  }
+                }}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
+                  soundEnabled
+                    ? 'bg-[var(--nb-primary)] text-white'
+                    : 'text-[var(--nb-muted)] hover:text-[var(--nb-ink)]'
+                }`}
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Sound On</span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!soundEnabled}
+                onClick={() => {
+                  if (soundEnabled) {
+                    setSoundEnabled(false);
+                    pushToast({ type: 'info', title: 'Notification sound muted' });
+                  }
+                }}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
+                  !soundEnabled
+                    ? 'bg-[var(--nb-primary)] text-white'
+                    : 'text-[var(--nb-muted)] hover:text-[var(--nb-ink)]'
+                }`}
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>Muted</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-[var(--nb-muted)] mr-1">Preview chimes:</span>
+            {[
+              { label: 'Deposit', sound: 'deposit' as const, type: 'success' as const, title: 'Deposit chime preview' },
+              { label: 'Withdrawal', sound: 'withdraw' as const, type: 'success' as const, title: 'Withdrawal chime preview' },
+              { label: 'Transfer', sound: 'transfer' as const, type: 'success' as const, title: 'Transfer chime preview' },
+              { label: 'Security', sound: 'security' as const, type: 'info' as const, title: 'Security alert chime preview' },
+              { label: 'Error', sound: 'error' as const, type: 'error' as const, title: 'Declined / error chime preview' },
+            ].map((item) => (
+              <button
+                key={item.sound}
+                type="button"
+                onClick={() => {
+                  if (!soundEnabled) setSoundEnabled(true);
+                  pushToast({
+                    type: item.type,
+                    sound: item.sound,
+                    title: item.title,
+                    description: `Playing ${item.label.toLowerCase()} notification tone.`,
+                  });
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-[var(--nb-brand-text)] bg-[var(--nb-surface-subtle)] border border-[var(--nb-border)] hover:bg-[var(--nb-surface-hover)] rounded-md transition-colors whitespace-nowrap"
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
       </section>

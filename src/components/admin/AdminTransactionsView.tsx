@@ -35,7 +35,12 @@ export const AdminTransactionsView: React.FC = () => {
 
   const handleExport = () => {
     exportTransactionsToCSV(filtered, `nexabank-admin-ledger-${new Date().toISOString().slice(0, 10)}.csv`);
-    pushToast({ type: 'success', title: 'Bank-wide CSV exported', description: `${filtered.length} rows downloaded.` });
+    pushToast({
+      type: 'success',
+      sound: 'export',
+      title: 'Bank-wide CSV exported',
+      description: `${filtered.length} rows downloaded.`,
+    });
   };
 
   return (

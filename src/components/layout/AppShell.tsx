@@ -19,6 +19,8 @@ import {
   Shield,
   Sun,
   Users,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -80,6 +82,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     unreadNotificationCount,
     markNotificationRead,
     setSelectedReceiptTx,
+    soundEnabled,
+    setSoundEnabled,
+    pushToast,
   } = useBanking();
   const { theme, toggleTheme } = useTheme();
 
@@ -526,6 +531,26 @@ export const AppShell: React.FC<AppShellProps> = ({
                         <Moon className="w-3.5 h-3.5 text-[var(--nb-muted)]" />
                       )}
                       <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !soundEnabled;
+                        setSoundEnabled(next);
+                        setProfileOpen(false);
+                        pushToast({
+                          type: 'info',
+                          title: next ? 'Notification sound enabled' : 'Notification sound muted',
+                        });
+                      }}
+                      className="w-full px-3.5 py-2 text-xs text-left text-[var(--nb-ink)] hover:bg-[var(--nb-surface-subtle)] flex items-center gap-2"
+                    >
+                      {soundEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 text-[var(--nb-muted)]" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-[var(--nb-muted)]" />
+                      )}
+                      <span>{soundEnabled ? 'Mute Notification Sound' : 'Enable Notification Sound'}</span>
                     </button>
                     <button
                       type="button"

@@ -111,6 +111,7 @@ export const TransactionsView: React.FC = () => {
     exportTransactionsToCSV(filtered, `nexabank-transactions-${new Date().toISOString().slice(0, 10)}.csv`);
     pushToast({
       type: 'success',
+      sound: 'export',
       title: 'CSV exported',
       description: `${filtered.length} transaction records downloaded.`,
     });

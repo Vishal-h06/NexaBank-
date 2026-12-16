@@ -8,10 +8,10 @@ export const ToastStack: React.FC = () => {
 
   return (
     <div
-      className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 w-full max-w-sm pointer-events-none no-print"
+      className="fixed top-4 right-4 left-4 sm:left-auto sm:top-5 sm:right-5 z-50 flex flex-col gap-2.5 sm:w-full sm:max-w-sm pointer-events-none no-print"
       aria-live="polite"
     >
-      {toasts.map((toast) => {
+      {[...toasts].reverse().map((toast) => {
         const Icon =
           toast.type === 'success'
             ? CheckCircle2

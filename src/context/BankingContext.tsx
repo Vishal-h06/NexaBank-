@@ -22,6 +22,11 @@ import {
   maskAccountNumber,
   validateIFSC,
 } from '../utils/formatters';
+import {
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '../utils/sound';
 
 interface ActionResult<T = undefined> {
   ok: boolean;
@@ -64,6 +69,8 @@ interface BankingContextValue {
   toasts: ToastItem[];
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
+  soundEnabled: boolean;
+  setSoundEnabled: (enabled: boolean) => void;
 
   // Auth
   login: (email: string, password: string) => ActionResult<User>;
@@ -163,6 +170,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [store, setStore] = useState<BankingStore>(loadInitialStore);
   const [selectedReceiptTx, setSelectedReceiptTx] = useState<Transaction | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(isNotificationSoundEnabled);
 
   useEffect(() => {
     try {
@@ -172,9 +180,15 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [store]);
 
+  const setSoundEnabled = useCallback((enabled: boolean) => {
+    setNotificationSoundEnabled(enabled);
+    setSoundEnabledState(enabled);
+  }, []);
+
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+    playNotificationSound(toast.sound ?? toast.type);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 4200);
@@ -274,6 +288,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'login',
         title: `Welcome back, ${user.fullName.split(' ')[0]}`,
         description: user.role === 'admin' ? 'Administrative Console session active.' : 'Internet banking session secured.',
       });
@@ -389,6 +404,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'login',
         title: 'Account created successfully',
         description: `Account ${maskAccountNumber(accountNumber)} funded with ${formatINR(openingBalance)} demo balance.`,
       });
@@ -401,7 +417,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const logout = useCallback(() => {
     setSelectedReceiptTx(null);
     setStore((prev) => ({ ...prev, sessionUserId: null }));
-    pushToast({ type: 'info', title: 'Signed out', description: 'Your NexaBank session has been closed.' });
+    pushToast({
+      type: 'info',
+      sound: 'logout',
+      title: 'Signed out',
+      description: 'Your NexaBank session has been closed.',
+    });
   }, [pushToast]);
 
   const lookupInternalAccount = useCallback(
@@ -486,6 +507,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactions: [failedTx, ...prev.transactions],
           notifications: [failedNotif, ...prev.notifications],
         }));
+        pushToast({
+          type: 'error',
+          sound: 'error',
+          title: 'Transfer declined',
+          description: `Account ${maskAccountNumber(sourceAccount.accountNumber)} is frozen.`,
+        });
         return {
           ok: false,
           error: 'This account is frozen. Transfers are temporarily restricted; contact Bank Administration.',
@@ -532,6 +559,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactions: [failedTx, ...prev.transactions],
           notifications: [failedNotif, ...prev.notifications],
         }));
+        pushToast({
+          type: 'error',
+          sound: 'error',
+          title: 'Transfer failed',
+          description: `Insufficient balance in ${sourceAccount.accountType}.`,
+        });
         return {
           ok: false,
           error: `Insufficient available balance (${formatINR(sourceAccount.balance)}). A failed transaction alert has been recorded.`,
@@ -665,6 +698,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'transfer',
         title: 'Transfer completed',
         description: `${formatINR(amount)} sent to ${recipientDisplayName} (${txId}).`,
       });
@@ -740,6 +774,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'deposit',
         title: 'Deposit credited',
         description: `${formatINR(rounded)} added to ${account.accountType}.`,
       });
@@ -817,6 +852,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'withdraw',
         title: 'Withdrawal processed',
         description: `${formatINR(rounded)} debited from ${account.accountType}.`,
       });
@@ -877,7 +913,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         notifications: [notif, ...prev.notifications],
       }));
 
-      pushToast({ type: 'success', title: 'Beneficiary saved', description: `${ben.name} is ready for transfers.` });
+      pushToast({
+        type: 'success',
+        sound: 'beneficiary',
+        title: 'Beneficiary saved',
+        description: `${ben.name} is ready for transfers.`,
+      });
       return { ok: true, data: ben };
     },
     [currentUser, store.beneficiaries, pushToast]
@@ -889,7 +930,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...prev,
         beneficiaries: prev.beneficiaries.filter((b) => b.id !== beneficiaryId),
       }));
-      pushToast({ type: 'info', title: 'Beneficiary removed' });
+      pushToast({ type: 'info', sound: 'beneficiary', title: 'Beneficiary removed' });
     },
     [pushToast]
   );
@@ -1049,7 +1090,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         auditLogs: [audit, ...prev.auditLogs],
       }));
 
-      pushToast({ type: 'success', title: 'Security settings saved' });
+      pushToast({ type: 'success', sound: 'security', title: 'Security settings saved' });
       return { ok: true };
     },
     [currentUser, pushToast]
@@ -1090,7 +1131,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         notifications: [notif, ...prev.notifications],
       }));
 
-      pushToast({ type: 'success', title: 'Support ticket submitted', description: `Case ${ticket.id} opened.` });
+      pushToast({
+        type: 'success',
+        sound: 'support',
+        title: 'Support ticket submitted',
+        description: `Case ${ticket.id} opened.`,
+      });
       return { ok: true, data: ticket };
     },
     [currentUser, pushToast]
@@ -1103,6 +1149,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setStore(fresh);
     pushToast({
       type: 'info',
+      sound: 'logout',
       title: 'Demo environment reset',
       description: 'All accounts, transactions, and notifications restored to initial seed state.',
     });
@@ -1157,6 +1204,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }));
       pushToast({
         type: nextStatus === 'suspended' ? 'warning' : 'success',
+        sound: nextStatus === 'suspended' ? 'warning' : 'security',
         title: `Customer ${nextStatus}`,
         description: `${target.fullName} is now ${nextStatus}.`,
       });
@@ -1261,6 +1309,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'admin',
         title: 'Customer onboarded',
         description: `${newUser.fullName} (${accountNumber}) created. Default demo password: Nexa@123`,
       });
@@ -1311,6 +1360,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: nextStatus === 'frozen' ? 'warning' : 'success',
+        sound: nextStatus === 'frozen' ? 'warning' : 'security',
         title: nextStatus === 'frozen' ? 'Account frozen' : 'Account unfrozen',
         description: `${maskAccountNumber(account.accountNumber)} is now ${nextStatus}.`,
       });
@@ -1359,7 +1409,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         notifications: [notif, ...prev.notifications],
         auditLogs: [audit, ...prev.auditLogs],
       }));
-      pushToast({ type: 'success', title: 'Daily limit updated', description: formatINR(newLimit) });
+      pushToast({
+        type: 'success',
+        sound: 'admin',
+        title: 'Daily limit updated',
+        description: formatINR(newLimit),
+      });
       return { ok: true };
     },
     [currentUser, store.accounts, pushToast]
@@ -1438,6 +1493,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: type === 'credit' ? 'deposit' : 'withdraw',
         title: 'Ledger adjustment posted',
         description: `${type === 'credit' ? '+' : '-'}${formatINR(rounded)} on ${maskAccountNumber(account.accountNumber)}.`,
       });
@@ -1475,6 +1531,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }));
       pushToast({
         type: nextFlag ? 'warning' : 'success',
+        sound: nextFlag ? 'warning' : 'security',
         title: nextFlag ? 'Transaction flagged for review' : 'Review flag cleared',
         description: txId,
       });
@@ -1533,6 +1590,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       pushToast({
         type: 'success',
+        sound: 'admin',
         title: 'Notification dispatched',
         description: `Delivered to ${recipients.length} customer${recipients.length > 1 ? 's' : ''}.`,
       });
@@ -1563,7 +1621,11 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         supportTickets: prev.supportTickets.map((t) => (t.id === ticketId ? { ...t, status } : t)),
         notifications: [notif, ...prev.notifications],
       }));
-      pushToast({ type: 'success', title: `Ticket ${ticketId} marked ${status.replace('_', ' ')}` });
+      pushToast({
+        type: 'success',
+        sound: 'support',
+        title: `Ticket ${ticketId} marked ${status.replace('_', ' ')}`,
+      });
     },
     [currentUser, store.supportTickets, pushToast]
   );
@@ -1582,6 +1644,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       toasts,
       pushToast,
       dismissToast,
+      soundEnabled,
+      setSoundEnabled,
       login,
       register,
       logout,
@@ -1620,6 +1684,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       toasts,
       pushToast,
       dismissToast,
+      soundEnabled,
+      setSoundEnabled,
       login,
       register,
       logout,
