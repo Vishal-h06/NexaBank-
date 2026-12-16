@@ -35,5 +35,18 @@
   <body class="bg-[var(--nb-bg)] text-[var(--nb-ink)] antialiased selection:bg-[#142B4A]/20 dark:selection:bg-[#8AB4E8]/25">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      window.addEventListener('error', function (ev) {
+        var root = document.getElementById('root');
+        if (root && !root.hasChildNodes()) {
+          root.innerHTML =
+            '<div style="max-width:480px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #E6EBF1;border-radius:8px;background:#FFFFFF;color:#172B43;">' +
+            '<h2 style="margin:0 0 8px;font-size:16px;">NexaBank failed to load</h2>' +
+            '<p style="margin:0;font-size:13px;color:#718096;line-height:1.5;">' +
+            (ev && ev.message ? ev.message : 'Unable to load application scripts. If hosting on GitHub Pages, make sure Settings → Pages → Source is set to GitHub Actions so the built dist/ folder is deployed.') +
+            '</p></div>';
+        }
+      }, true);
+    </script>
   </body>
 </html>
