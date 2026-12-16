@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, LifeBuoy, Search, Send } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { formatDateOnly } from '../../utils/formatters';
+import { NEXABANK_INSTITUTION } from '../../utils/indianBanks';
 import { StatusText } from '../shared/StatusText';
 
 const FAQS = [
@@ -11,7 +12,7 @@ const FAQS = [
   },
   {
     q: 'What is the difference between IMPS, NEFT, and RTGS in NexaBank?',
-    a: 'IMPS handles instant transfers up to ₹5,00,000. NEFT supports standard remittances up to your daily account limit. RTGS is reserved for high-value settlements starting from ₹2,00,000.',
+    a: 'IMPS handles instant 24x7 NPCI transfers up to ₹5,00,000. NEFT operates in 24x7 half-hourly RBI clearing batches up to your daily account limit. RTGS is reserved for high-value real-time settlements starting from ₹2,00,000.',
   },
   {
     q: 'Why did my transfer fail or get flagged?',
@@ -177,6 +178,22 @@ export const SupportView: React.FC = () => {
             <Send className="w-3.5 h-3.5" />
             <span>{submitting ? 'Submitting...' : 'Submit Request to Operations'}</span>
           </button>
+
+          <div className="pt-3 border-t border-[var(--nb-border)] text-[11px] text-[var(--nb-muted)] space-y-1">
+            <p>
+              Indian Customer Care (Toll-Free):{' '}
+              <span className="font-mono font-semibold text-[var(--nb-ink)]">
+                {NEXABANK_INSTITUTION.tollFree}
+              </span>{' '}
+              · {NEXABANK_INSTITUTION.supportHours}
+            </p>
+            <p>
+              Nodal Grievance Desk:{' '}
+              <span className="font-mono text-[var(--nb-link)]">
+                {NEXABANK_INSTITUTION.grievanceEmail}
+              </span>
+            </p>
+          </div>
         </form>
       </div>
 

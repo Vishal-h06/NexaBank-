@@ -9,6 +9,7 @@ import {
   maskAccountNumber,
 } from '../../utils/formatters';
 import { NexaLogo } from '../shared/NexaLogo';
+import { NEXABANK_INSTITUTION } from '../../utils/indianBanks';
 
 type PeriodPreset = '30d' | '90d' | '180d' | 'all' | 'custom';
 
@@ -202,7 +203,10 @@ export const StatementsView: React.FC = () => {
           <div>
             <NexaLogo size="sm" />
             <p className="text-xs text-[var(--nb-muted)] mt-2">
-              {selectedAccount.branchName} · IFSC {selectedAccount.ifscCode}
+              {NEXABANK_INSTITUTION.legalName} · {selectedAccount.branchName} · IFSC {selectedAccount.ifscCode} · MICR {NEXABANK_INSTITUTION.defaultMicr}
+            </p>
+            <p className="text-[11px] text-[var(--nb-muted)] mt-0.5">
+              Regd. Office: {NEXABANK_INSTITUTION.registeredOffice}
             </p>
           </div>
           <div className="text-left sm:text-right text-xs">
@@ -315,7 +319,7 @@ export const StatementsView: React.FC = () => {
         )}
 
         <div className="px-6 py-3.5 border-t border-[var(--nb-border)] bg-[var(--nb-surface-subtle)] text-[11px] text-[var(--nb-muted)]">
-          NexaBank Educational Simulation Statement · Values represent local browser demo ledger balances and are not valid for legal or tax filings.
+          {NEXABANK_INSTITUTION.legalName} · Regd. Office: {NEXABANK_INSTITUTION.registeredOffice} · Customer Care: {NEXABANK_INSTITUTION.tollFree} · RBI / NPCI Clearing Statement Format (INR)
         </div>
       </section>
     </div>

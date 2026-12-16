@@ -129,6 +129,10 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </span>
 
                     <span>
+                      MICR: <span className="font-mono font-medium text-[var(--nb-ink)]">400240002</span>
+                    </span>
+
+                    <span>
                       Branch: <span className="text-[var(--nb-ink)]">{acc.branchName}</span>
                     </span>
                   </div>
@@ -204,9 +208,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Institutional Payment Rails Schedule */}
       <section className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg overflow-hidden">
         <div className="px-6 py-4 border-b border-[var(--nb-border)]">
-          <h3 className="text-[15px] font-bold text-[var(--nb-ink)]">INR Domestic Transfer Rail Reference</h3>
+          <h3 className="text-[15px] font-bold text-[var(--nb-ink)]">INR Domestic Transfer Rail Reference (RBI / NPCI)</h3>
           <p className="text-xs text-[var(--nb-muted)] mt-0.5">
-            Simulated clearing rules enforced across NexaBank transfer workflows
+            Indian clearing rules and zero-fee digital transfer limits active on NexaBank India Ltd.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -214,7 +218,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <thead>
               <tr className="border-b border-[var(--nb-border)] bg-[var(--nb-surface-subtle)] text-[11px] font-semibold text-[var(--nb-muted)]">
                 <th className="py-2.5 pl-6 pr-3">Payment Rail</th>
-                <th className="py-2.5 px-3">Settlement Window</th>
+                <th className="py-2.5 px-3">Clearing Network &amp; Window</th>
                 <th className="py-2.5 px-3">Minimum Amount</th>
                 <th className="py-2.5 px-3">Maximum Per Txn</th>
                 <th className="py-2.5 pl-3 pr-6">Best Suited For</th>
@@ -223,21 +227,21 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <tbody className="divide-y divide-[var(--nb-border)]">
               <tr>
                 <td className="py-3 pl-6 pr-3 font-semibold text-[var(--nb-ink)]">IMPS</td>
-                <td className="py-3 px-3 text-[var(--nb-muted)]">24×7 Instant</td>
+                <td className="py-3 px-3 text-[var(--nb-muted)]">NPCI · 24×7 Instant (₹0 Online Fee)</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">₹1.00</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">₹5,00,000.00</td>
-                <td className="py-3 pl-3 pr-6 text-[var(--nb-muted)]">Immediate person-to-person & bill transfers</td>
+                <td className="py-3 pl-3 pr-6 text-[var(--nb-muted)]">Immediate person-to-person &amp; utility bill transfers</td>
               </tr>
               <tr>
                 <td className="py-3 pl-6 pr-3 font-semibold text-[var(--nb-ink)]">NEFT</td>
-                <td className="py-3 px-3 text-[var(--nb-muted)]">24×7 Half-Hourly Batches</td>
+                <td className="py-3 px-3 text-[var(--nb-muted)]">RBI · 24×7 Half-Hourly Batches (₹0 Online Fee)</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">₹1.00</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">Up to Daily Limit</td>
-                <td className="py-3 pl-3 pr-6 text-[var(--nb-muted)]">Routine vendor, salary, and SIP remittances</td>
+                <td className="py-3 pl-3 pr-6 text-[var(--nb-muted)]">Routine vendor, salary, and mutual fund SIP remittances</td>
               </tr>
               <tr>
                 <td className="py-3 pl-6 pr-3 font-semibold text-[var(--nb-ink)]">RTGS</td>
-                <td className="py-3 px-3 text-[var(--nb-muted)]">24×7 Real-Time Gross</td>
+                <td className="py-3 px-3 text-[var(--nb-muted)]">RBI · 24×7 Real-Time Gross (₹0 Online Fee)</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">₹2,00,000.00</td>
                 <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-ink)]">Up to Daily Limit</td>
                 <td className="py-3 pl-3 pr-6 text-[var(--nb-muted)]">High-value institutional and property settlements</td>

@@ -25,6 +25,7 @@ import {
 } from '../../utils/formatters';
 import { NexaLogo } from '../shared/NexaLogo';
 import { StatusText } from '../shared/StatusText';
+import { lookupIndianBankByIfsc } from '../../utils/indianBanks';
 
 interface TransferViewProps {
   prefill?: TransferPrefill | null;
@@ -85,6 +86,10 @@ export const TransferView: React.FC<TransferViewProps> = ({
 
   const sourceAccount = userAccounts.find((a) => a.id === fromAccountId) ?? userAccounts[0];
   const parsedAmount = parseFloat(amountStr) || 0;
+  const detectedIfscBank = useMemo(
+    () => (validateIFSC(ifscCode) ? lookupIndianBankByIfsc(ifscCode) : null),
+    [ifscCode]
+  );
 
   useEffect(() => {
     const clean = accountNumber.replace(/\D/g, '');
@@ -130,6 +135,17 @@ export const TransferView: React.FC<TransferViewProps> = ({
     const cleaned = val.replace(/[^\d]/g, '').slice(0, 18);
     setAccountNumber(cleaned);
     setSelectedBeneficiaryId('');
+  };
+
+  const handleIfscChange = (val: string) => {
+    const upper = val.toUpperCase();
+    setIfscCode(upper);
+    if (!internalMatch) {
+      const matchedBank = lookupIndianBankByIfsc(upper);
+      if (matchedBank) {
+        setBankName(matchedBank);
+      }
+    }
   };
 
   const handleProceedReview = (e: React.FormEvent) => {
@@ -346,14 +362,14 @@ export const TransferView: React.FC<TransferViewProps> = ({
                     required
                     maxLength={11}
                     value={ifscCode}
-                    onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                    onChange={(e) => handleIfscChange(e.target.value)}
                     placeholder="NEXA0001042"
                     className="w-full px-3.5 py-2.5 text-sm font-mono uppercase border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
                   />
                 </div>
               </div>
 
-              {internalMatch && (
+              {internalMatch ? (
                 <div className="px-3.5 py-2.5 bg-[var(--nb-success)]/8 border border-[var(--nb-success)]/25 rounded-md flex items-center gap-2 text-xs text-[var(--nb-success)]">
                   <UserCheck className="w-4 h-4 shrink-0" />
                   <span>
@@ -361,7 +377,15 @@ export const TransferView: React.FC<TransferViewProps> = ({
                     ({internalMatch.ifscCode}) — funds will credit immediately.
                   </span>
                 </div>
-              )}
+              ) : detectedIfscBank ? (
+                <div className="px-3.5 py-2.5 bg-[var(--nb-surface-subtle)] border border-[var(--nb-border)] rounded-md flex items-center gap-2 text-xs text-[var(--nb-ink)]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--nb-brand-text)]" />
+                  <span>
+                    Indian Clearing Bank Identified: <strong className="font-semibold">{detectedIfscBank}</strong>{' '}
+                    ({ifscCode}) — routed via RBI / NPCI {rail}.
+                  </span>
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -464,7 +488,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
                   maxLength={90}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Purpose of transfer (shown on both receipts and statements)"
+                  placeholder="e.g., Monthly house rent / Vendor invoice payment"
                   className="w-full px-3.5 py-2.5 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
                 />
               </div>

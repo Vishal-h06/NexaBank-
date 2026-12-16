@@ -449,7 +449,53 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     if (primarySnap.exists()) {
-      return mapUserDoc(primarySnap.id, primarySnap.data() as Record<string, unknown>);
+      const existingData = primarySnap.data() as Record<string, unknown>;
+      const mapped = mapUserDoc(primarySnap.id, existingData);
+      if (
+        mapped.fullName === 'NexaBank Member' &&
+        mapped.address === 'Registered NexaBank Address'
+      ) {
+        try {
+          const enrichedBatch = writeBatch(db);
+          enrichedBatch.update(primaryRef, {
+            fullName: 'Aarav Deshmukh',
+            email: 'aarav.deshmukh@nexabank.in',
+            phone: '+91 98204 71290',
+            address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
+            city: 'Mumbai, Maharashtra 400025',
+            updatedAt: serverTimestamp(),
+          });
+          const primaryAccSnap = await getDoc(doc(db, 'accounts', 'acc_nexabank_primary'));
+          if (primaryAccSnap.exists()) {
+            const accData = primaryAccSnap.data() as Record<string, unknown>;
+            if (accData.branchName === 'NexaBank Digital Central Branch') {
+              enrichedBatch.update(doc(db, 'accounts', 'acc_nexabank_primary'), {
+                branchName: 'Nariman Point Flagship Branch, Mumbai',
+                updatedAt: serverTimestamp(),
+              });
+            }
+            const acctNum = String(accData.accountNumber ?? '');
+            if (acctNum) {
+              enrichedBatch.update(doc(db, 'accountDirectory', acctNum), {
+                ownerName: 'Aarav Deshmukh',
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+          await enrichedBatch.commit();
+          return {
+            ...mapped,
+            fullName: 'Aarav Deshmukh',
+            email: 'aarav.deshmukh@nexabank.in',
+            phone: '+91 98204 71290',
+            address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
+            city: 'Mumbai, Maharashtra 400025',
+          };
+        } catch {
+          return mapped;
+        }
+      }
+      return mapped;
     }
 
     // Preserve any existing customer profile in Firestore before creating a default workspace user
@@ -466,10 +512,11 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     // Fresh workspace bootstrap (atomic transaction so concurrent tabs never duplicate initial records)
-    const fullName = 'NexaBank Member';
-    const email = 'member@nexabank.in';
-    const phone = '+91 98200 00000';
-    const city = 'Mumbai, Maharashtra';
+    const fullName = 'Aarav Deshmukh';
+    const email = 'aarav.deshmukh@nexabank.in';
+    const phone = '+91 98204 71290';
+    const address = 'Flat 1402, Sea Breeze Towers, Prabhadevi';
+    const city = 'Mumbai, Maharashtra 400025';
     const accountType: AccountType = 'Savings Advantage';
     const customerId = 'CIF-8860001';
     const accountId = 'acc_nexabank_primary';
@@ -491,7 +538,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           fullName,
           email,
           phone,
-          address: 'Registered NexaBank Address',
+          address,
           city,
           role: 'customer',
           status: 'active',
@@ -509,7 +556,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           userId: DEFAULT_PRIMARY_USER_ID,
           accountNumber,
           ifscCode: 'NEXA0001042',
-          branchName: 'NexaBank Digital Central Branch',
+          branchName: 'Nariman Point Flagship Branch, Mumbai',
           accountType,
           balance: openingBalance,
           dailyTransferLimit: 200000,
@@ -534,7 +581,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           userId: DEFAULT_PRIMARY_USER_ID,
           senderUserId: DEFAULT_PRIMARY_USER_ID,
           description: 'Opening Balance Credit',
-          counterpartyName: 'NexaBank Treasury',
+          counterpartyName: 'NexaBank India Treasury',
           counterpartyAccount: '409200000001',
           counterpartyIfsc: 'NEXA0001042',
           rail: 'DEPOSIT',
@@ -543,7 +590,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           amount: openingBalance,
           balanceAfter: openingBalance,
           status: 'completed',
-          remarks: 'Initial opening account credit',
+          remarks: 'Initial Savings Advantage opening credit (Nariman Point Branch)',
           flagged: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -554,8 +601,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           userId: DEFAULT_PRIMARY_USER_ID,
           senderUserId: DEFAULT_PRIMARY_USER_ID,
           category: 'account_activity',
-          title: 'Welcome to NexaBank',
-          message: `Your ${accountType} (${maskAccountNumber(accountNumber)}) is active with ${formatINR(openingBalance)} opening balance.`,
+          title: 'Welcome to NexaBank India',
+          message: `Your ${accountType} (${maskAccountNumber(accountNumber)}) at Nariman Point Branch is active with ${formatINR(openingBalance)} opening balance.`,
           read: false,
           relatedTransactionId: txId,
           createdAt: serverTimestamp(),
@@ -580,7 +627,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           fullName,
           email,
           phone,
-          address: 'Registered NexaBank Address',
+          address,
           city,
           role: 'customer' as const,
           status: 'active' as const,
@@ -1911,8 +1958,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         id: userId,
         fullName: input.fullName.trim(),
         email,
-        phone: input.phone.trim() || '+91 98111 00000',
-        address: 'Branch Onboarded Address',
+        phone: input.phone.trim() || '+91 98114 55210',
+        address: '14 MG Road, Indiranagar',
         city: input.city.trim() || 'Mumbai, Maharashtra',
         role: 'customer',
         status: 'active',
@@ -1930,7 +1977,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         userId,
         accountNumber,
         ifscCode: 'NEXA0001042',
-        branchName: 'NexaBank Operations Onboarding Branch',
+        branchName: 'Bandra Kurla Complex (BKC) Branch, Mumbai',
         accountType: input.accountType,
         balance,
         dailyTransferLimit: systemSettings?.defaultDailyLimit ?? 250000,
@@ -1956,7 +2003,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           userId,
           senderUserId: currentUser.id,
           description: 'Admin Opening Deposit Credit',
-          counterpartyName: 'NexaBank Operations',
+          counterpartyName: 'NexaBank India Operations',
           counterpartyAccount: '409200000001',
           counterpartyIfsc: 'NEXA0001042',
           rail: 'DEPOSIT',
@@ -1996,8 +2043,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         id: userId,
         fullName: input.fullName.trim(),
         email,
-        phone: input.phone.trim() || '+91 98111 00000',
-        address: 'Branch Onboarded Address',
+        phone: input.phone.trim() || '+91 98114 55210',
+        address: '14 MG Road, Indiranagar',
         city: input.city.trim() || 'Mumbai, Maharashtra',
         role: 'customer',
         status: 'active',

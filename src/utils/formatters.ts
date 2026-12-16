@@ -48,6 +48,7 @@ export function formatDateTime(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -57,13 +58,13 @@ export function formatDateOnly(iso: string): string {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
+    timeZone: 'Asia/Kolkata',
   });
 }
 
 export function formatRelativeTime(iso: string): string {
-  const now = new Date('2026-12-15T14:30:00Z').getTime();
   const target = new Date(iso).getTime();
-  const diffMs = Math.max(0, Date.now() > now ? Date.now() - target : now - target);
+  const diffMs = Math.max(0, Date.now() - target);
   const mins = Math.floor(diffMs / 60000);
   if (mins < 1) return 'Just now';
   if (mins < 60) return `${mins}m ago`;

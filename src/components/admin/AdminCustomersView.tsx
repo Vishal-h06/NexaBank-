@@ -102,7 +102,7 @@ export const AdminCustomersView: React.FC = () => {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g., Siddharth Rao"
+                placeholder="e.g., Rohan Kulkarni"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -113,7 +113,7 @@ export const AdminCustomersView: React.FC = () => {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="siddharth@example.com"
+                placeholder="rohan.kulkarni@example.in"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -222,7 +222,7 @@ export const AdminCustomersView: React.FC = () => {
                 <th className="py-2.5 px-3">Location</th>
                 <th className="py-2.5 px-3 text-right">Accounts</th>
                 <th className="py-2.5 px-3 text-right">Combined Balance</th>
-                <th className="py-2.5 px-3">Last Sign-In</th>
+                <th className="py-2.5 px-3">Last Activity</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 pl-3 pr-6 text-right">Action</th>
               </tr>

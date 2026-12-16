@@ -90,7 +90,7 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
               <ArrowUpRight className="w-4 h-4 text-[var(--nb-error)]" />
             )}
             <h3 className="text-[15px] font-semibold text-[var(--nb-ink)]">
-              {mode === 'deposit' ? 'Simulate Deposit' : 'Simulate Withdrawal'}
+              {mode === 'deposit' ? 'Cash / Branch Deposit' : 'ATM / Branch Withdrawal'}
             </h3>
           </div>
           <button
@@ -106,8 +106,8 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-[var(--nb-muted)]">
             {mode === 'deposit'
-              ? 'Credit simulated educational funds into your selected NexaBank account.'
-              : 'Simulate an ATM or branch cash withdrawal from your available balance.'}
+              ? 'Record an instant INR cash or branch deposit into your selected NexaBank account.'
+              : 'Record an ATM or branch cash withdrawal from your available INR balance.'}
           </p>
 
           <div>

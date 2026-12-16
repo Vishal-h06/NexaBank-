@@ -104,7 +104,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <p className="text-xs text-[var(--nb-muted)] mt-1">
             Customer ID <span className="font-mono text-[var(--nb-ink)]">{currentUser.customerId}</span>
             <span className="mx-2" aria-hidden="true">·</span>
-            Last sign-in {formatDateOnly(currentUser.lastLoginAt)}
+            Branch <span className="text-[var(--nb-ink)]">{activeAccount.branchName}</span>
+            <span className="mx-2" aria-hidden="true">·</span>
+            Updated {formatDateOnly(currentUser.lastLoginAt)}
           </p>
         </div>
 
@@ -333,6 +335,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   {activeAccount.branchName.split(',')[0]}
                 </dd>
               </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[var(--nb-muted)]">MICR &amp; Clearing</dt>
+                <dd className="font-mono text-[var(--nb-ink)] text-right">
+                  400240002 · RBI / NPCI
+                </dd>
+              </div>
             </dl>
           </div>
 
@@ -406,7 +414,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div className="p-8 text-center">
             <p className="text-sm font-medium text-[var(--nb-ink)]">No transactions recorded yet</p>
             <p className="text-xs text-[var(--nb-muted)] mt-1">
-              Initiate a transfer or simulated deposit to see ledger activity here.
+              Initiate a transfer or cash/branch deposit to see ledger activity here.
             </p>
           </div>
         ) : (

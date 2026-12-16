@@ -3,6 +3,7 @@ import { ArrowLeftRight, Plus, Search, Star, Trash2, UserCheck, X } from 'lucide
 import { InternalAccountLookup, useBanking } from '../../context/BankingContext';
 import { TransferPrefill } from '../../types/banking';
 import { formatDateOnly, maskAccountNumber } from '../../utils/formatters';
+import { lookupIndianBankByIfsc } from '../../utils/indianBanks';
 
 interface BeneficiariesViewProps {
   onStartTransfer: (prefill: TransferPrefill) => void;
@@ -72,6 +73,17 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
   const handleAccountInput = (val: string) => {
     const clean = val.replace(/\D/g, '').slice(0, 18);
     setAccountNumber(clean);
+  };
+
+  const handleIfscInput = (val: string) => {
+    const upper = val.toUpperCase();
+    setIfscCode(upper);
+    if (!internalMatch) {
+      const detected = lookupIndianBankByIfsc(upper);
+      if (detected) {
+        setBankName(detected);
+      }
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -147,8 +159,8 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
                 required
                 maxLength={11}
                 value={ifscCode}
-                onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-                placeholder="NEXA0001042"
+                onChange={(e) => handleIfscInput(e.target.value)}
+                placeholder="e.g., HDFC0000240"
                 className="w-full px-3 py-2 text-sm font-mono uppercase border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -161,7 +173,7 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Account holder name"
+                placeholder="e.g., Priya Nair"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -173,7 +185,7 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                placeholder="e.g., Studio Architect"
+                placeholder="e.g., Studio Architect / Parents"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>

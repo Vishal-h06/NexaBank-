@@ -269,6 +269,7 @@ export const SettingsView: React.FC = () => {
                 type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98204 71290"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -278,6 +279,7 @@ export const SettingsView: React.FC = () => {
                 type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
+                placeholder="Mumbai, Maharashtra 400025"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -289,6 +291,7 @@ export const SettingsView: React.FC = () => {
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
+              placeholder="Flat 1402, Sea Breeze Towers, Prabhadevi"
               className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
             />
           </div>
@@ -318,8 +321,8 @@ export const SettingsView: React.FC = () => {
             <div className="space-y-3 text-xs">
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[var(--nb-ink)]">Two-Factor Authentication (Simulated)</p>
-                  <p className="text-[var(--nb-muted)]">Require verification indicators on sign-in events</p>
+                  <p className="font-semibold text-[var(--nb-ink)]">Two-Factor OTP Verification</p>
+                  <p className="text-[var(--nb-muted)]">Require verification indicators on high-value &amp; security events</p>
                 </div>
                 <input
                   type="checkbox"
@@ -331,8 +334,8 @@ export const SettingsView: React.FC = () => {
 
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[var(--nb-ink)]">Login Security Notifications</p>
-                  <p className="text-[var(--nb-muted)]">Dispatch an alert to Notification Center on each sign-in</p>
+                  <p className="font-semibold text-[var(--nb-ink)]">Transaction &amp; Security Alerts</p>
+                  <p className="text-[var(--nb-muted)]">Dispatch an alert to Notification Center on account security events</p>
                 </div>
                 <input
                   type="checkbox"
@@ -344,8 +347,8 @@ export const SettingsView: React.FC = () => {
 
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-[var(--nb-ink)]">Email Statement Digest Preference</p>
-                  <p className="text-[var(--nb-muted)]">Simulated monthly statement notification flag</p>
+                  <p className="font-semibold text-[var(--nb-ink)]">Monthly e-Statement Digest</p>
+                  <p className="text-[var(--nb-muted)]">Receive monthly INR statement summary notifications</p>
                 </div>
                 <input
                   type="checkbox"
