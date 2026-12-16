@@ -77,7 +77,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     window.setTimeout(() => setCopiedKey(null), 1600);
   };
 
-  if (!currentUser || !activeAccount) return null;
+  if (!currentUser) return null;
+  if (!activeAccount) {
+    return (
+      <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-8 text-center space-y-2">
+        <p className="text-sm font-semibold text-[var(--nb-ink)]">Loading your bank account</p>
+        <p className="text-xs text-[var(--nb-muted)]">
+          Fetching your active INR account balances from the cloud ledger...
+        </p>
+      </div>
+    );
+  }
 
   const firstName = currentUser.fullName.split(' ')[0];
   const favoriteBeneficiaries = userBeneficiaries.filter((b) => b.isFavorite).slice(0, 3);

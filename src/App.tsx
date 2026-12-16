@@ -45,7 +45,7 @@ const PAGE_TITLES: Record<CustomerNavId | AdminNavId, string> = {
 };
 
 const NexaBankRouter: React.FC = () => {
-  const { currentUser } = useBanking();
+  const { authReady, authLoading, currentUser, isAdminUser, workspaceMode } = useBanking();
   const [customerNav, setCustomerNav] = useState<CustomerNavId>('overview');
   const [adminNav, setAdminNav] = useState<AdminNavId>('admin_overview');
   const [transferPrefill, setTransferPrefill] = useState<TransferPrefill | null>(null);
@@ -54,14 +54,29 @@ const NexaBankRouter: React.FC = () => {
     accountId?: string;
   }>({ mode: null });
 
-  // Reset landing section whenever the authenticated user changes
+  const isAdmin = isAdminUser && workspaceMode === 'admin';
+
+  // Reset landing section whenever the authenticated user or workspace changes
   useEffect(() => {
-    if (currentUser?.role === 'admin') {
+    if (!currentUser) return;
+    if (isAdmin) {
       setAdminNav('admin_overview');
-    } else if (currentUser?.role === 'customer') {
+    } else {
       setCustomerNav('overview');
     }
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, isAdmin]);
+
+  if (!authReady || authLoading) {
+    return (
+      <div className="min-h-screen bg-[var(--nb-bg)] flex items-center justify-center p-6">
+        <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg px-8 py-6 text-center space-y-2 shadow-sm">
+          <div className="w-6 h-6 border-2 border-[var(--nb-primary)] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-[var(--nb-ink)]">Connecting to NexaBank</p>
+          <p className="text-xs text-[var(--nb-muted)]">Synchronizing your encrypted account ledger...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -72,7 +87,6 @@ const NexaBankRouter: React.FC = () => {
     );
   }
 
-  const isAdmin = currentUser.role === 'admin';
   const activeNav = isAdmin ? adminNav : customerNav;
 
   const handleNavigate = (id: CustomerNavId | AdminNavId) => {

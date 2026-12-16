@@ -172,7 +172,7 @@ export const AdminTransactionsView: React.FC = () => {
                     >
                       <button
                         type="button"
-                        onClick={() => adminToggleFlagTransaction(tx.id)}
+                        onClick={() => void adminToggleFlagTransaction(tx.id)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border ${
                           tx.flagged
                             ? 'text-[var(--nb-warning)] border-[var(--nb-warning)]/40 bg-[var(--nb-surface)]'

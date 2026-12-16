@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { useBanking } from '../../context/BankingContext';
+import { InternalAccountLookup, useBanking } from '../../context/BankingContext';
 import {
   CustomerNavId,
   Transaction,
@@ -46,7 +46,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
   onClearPrefill,
   onNavigate,
 }) => {
-  const { userAccounts, userBeneficiaries, lookupInternalAccount, executeTransfer, store } =
+  const { userAccounts, userBeneficiaries, lookupInternalAccount, executeTransfer } =
     useBanking();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -62,6 +62,9 @@ export const TransferView: React.FC<TransferViewProps> = ({
   const [remarks, setRemarks] = useState('');
   const [saveBeneficiary, setSaveBeneficiary] = useState(false);
 
+  const [internalMatch, setInternalMatch] = useState<InternalAccountLookup | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
   const [copiedUtr, setCopiedUtr] = useState(false);
@@ -83,21 +86,34 @@ export const TransferView: React.FC<TransferViewProps> = ({
   const sourceAccount = userAccounts.find((a) => a.id === fromAccountId) ?? userAccounts[0];
   const parsedAmount = parseFloat(amountStr) || 0;
 
-  const internalMatch = useMemo(() => lookupInternalAccount(accountNumber), [
-    accountNumber,
-    lookupInternalAccount,
-  ]);
+  useEffect(() => {
+    const clean = accountNumber.replace(/\D/g, '');
+    if (clean.length < 9) {
+      setInternalMatch(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void lookupInternalAccount(clean).then((match) => {
+        if (cancelled) return;
+        setInternalMatch(match);
+        if (match && !selectedBeneficiaryId) {
+          setRecipientName(match.ownerName);
+          setIfscCode(match.ifscCode);
+          setBankName('NexaBank India');
+        }
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [accountNumber, lookupInternalAccount, selectedBeneficiaryId]);
 
-  // Other registered demo accounts for easy discoverability during presentation
-  const demoDirectory = useMemo(() => {
-    return store.accounts
-      .filter((a) => !userAccounts.some((ua) => ua.id === a.id))
-      .map((a) => {
-        const owner = store.users.find((u) => u.id === a.userId);
-        return owner ? { account: a, owner } : null;
-      })
-      .filter(Boolean) as { account: (typeof store.accounts)[number]; owner: (typeof store.users)[number] }[];
-  }, [store.accounts, store.users, userAccounts]);
+  const otherOwnAccounts = useMemo(
+    () => userAccounts.filter((a) => a.id !== sourceAccount?.id),
+    [userAccounts, sourceAccount?.id]
+  );
 
   const handleSelectBeneficiary = (benId: string) => {
     setSelectedBeneficiaryId(benId);
@@ -114,12 +130,6 @@ export const TransferView: React.FC<TransferViewProps> = ({
     const cleaned = val.replace(/[^\d]/g, '').slice(0, 18);
     setAccountNumber(cleaned);
     setSelectedBeneficiaryId('');
-    const match = lookupInternalAccount(cleaned);
-    if (match) {
-      setRecipientName(match.owner.fullName);
-      setIfscCode(match.account.ifscCode);
-      setBankName('NexaBank India');
-    }
   };
 
   const handleProceedReview = (e: React.FormEvent) => {
@@ -164,32 +174,39 @@ export const TransferView: React.FC<TransferViewProps> = ({
       return;
     }
 
+    setIdempotencyKey(`tx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
     setStep(2);
   };
 
-  const handleConfirmTransfer = () => {
-    if (!sourceAccount) return;
+  const handleConfirmTransfer = async () => {
+    if (!sourceAccount || submitting) return;
     setError(null);
-    const res = executeTransfer({
-      fromAccountId: sourceAccount.id,
-      recipientAccountNumber: accountNumber,
-      recipientIfsc: ifscCode,
-      recipientName: internalMatch ? internalMatch.owner.fullName : recipientName,
-      rail,
-      amount: parsedAmount,
-      category,
-      remarks,
-      saveBeneficiary,
-      beneficiaryBankName: bankName,
-    });
+    setSubmitting(true);
+    try {
+      const res = await executeTransfer({
+        fromAccountId: sourceAccount.id,
+        recipientAccountNumber: accountNumber,
+        recipientIfsc: ifscCode,
+        recipientName: internalMatch ? internalMatch.ownerName : recipientName,
+        rail,
+        amount: parsedAmount,
+        category,
+        remarks,
+        saveBeneficiary,
+        beneficiaryBankName: bankName,
+        idempotencyKey,
+      });
 
-    if (!res.ok) {
-      setError(res.error ?? 'Transfer could not be completed.');
-      return;
-    }
-    if (res.data) {
-      setReceiptTx(res.data);
-      setStep(3);
+      if (!res.ok) {
+        setError(res.error ?? 'Transfer could not be completed.');
+        return;
+      }
+      if (res.data) {
+        setReceiptTx(res.data);
+        setStep(3);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -203,6 +220,8 @@ export const TransferView: React.FC<TransferViewProps> = ({
     setAmountStr('');
     setRemarks('');
     setSaveBeneficiary(false);
+    setInternalMatch(null);
+    setIdempotencyKey('');
     setError(null);
     setReceiptTx(null);
   };
@@ -338,8 +357,8 @@ export const TransferView: React.FC<TransferViewProps> = ({
                 <div className="px-3.5 py-2.5 bg-[var(--nb-success)]/8 border border-[var(--nb-success)]/25 rounded-md flex items-center gap-2 text-xs text-[var(--nb-success)]">
                   <UserCheck className="w-4 h-4 shrink-0" />
                   <span>
-                    Verified NexaBank Account: <strong className="font-semibold">{internalMatch.owner.fullName}</strong>{' '}
-                    ({internalMatch.account.accountType}) — funds will credit immediately.
+                    Verified NexaBank Account: <strong className="font-semibold">{internalMatch.ownerName}</strong>{' '}
+                    ({internalMatch.ifscCode}) — funds will credit immediately.
                   </span>
                 </div>
               )}
@@ -506,7 +525,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
                 <div className="py-3 flex items-center justify-between gap-4">
                   <span className="text-[var(--nb-muted)]">Recipient Name</span>
                   <span className="font-semibold text-[var(--nb-ink)] text-right">
-                    {internalMatch ? internalMatch.owner.fullName : recipientName}
+                    {internalMatch ? internalMatch.ownerName : recipientName}
                   </span>
                 </div>
                 <div className="py-3 flex items-center justify-between gap-4">
@@ -554,6 +573,7 @@ export const TransferView: React.FC<TransferViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => {
                     setStep(1);
                     setError(null);
@@ -566,11 +586,12 @@ export const TransferView: React.FC<TransferViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleConfirmTransfer}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md transition-colors"
+                  disabled={submitting}
+                  onClick={() => void handleConfirmTransfer()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md transition-colors"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Confirm & Authorize Transfer</span>
+                  <span>{submitting ? 'Authorizing...' : 'Confirm & Authorize Transfer'}</span>
                 </button>
               </div>
             </div>
@@ -685,40 +706,64 @@ export const TransferView: React.FC<TransferViewProps> = ({
           )}
         </div>
 
-        {/* Right Side Panel: Registered Demo Directory & Transfer Guidance */}
+        {/* Right Side Panel: Saved Payees & Transfer Guidance */}
         <aside className="lg:col-span-4 space-y-4 no-print">
           <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-5">
-            <h3 className="text-xs font-bold text-[var(--nb-ink)]">Registered NexaBank Demo Accounts</h3>
+            <h3 className="text-xs font-bold text-[var(--nb-ink)]">Quick Payee Directory</h3>
             <p className="text-xs text-[var(--nb-muted)] mt-1 leading-relaxed">
-              Click any registered demo customer below to populate their account number and test
-              live inter-user transfers and receiver alerts.
+              Select a saved beneficiary or enter any NexaBank account number to verify and credit
+              the recipient in real time.
             </p>
-            <div className="mt-3 divide-y divide-[var(--nb-border)] border-t border-[var(--nb-border)]">
-              {demoDirectory.map(({ account, owner }) => (
-                <button
-                  key={account.id}
-                  type="button"
-                  onClick={() => {
-                    setStep(1);
-                    setSelectedBeneficiaryId('');
-                    setAccountNumber(account.accountNumber);
-                    setIfscCode(account.ifscCode);
-                    setRecipientName(owner.fullName);
-                    setBankName('NexaBank India');
-                    setError(null);
-                  }}
-                  className="w-full py-2.5 text-left hover:bg-[var(--nb-surface-hover)] px-2 -mx-2 rounded transition-colors flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[var(--nb-ink)] truncate">{owner.fullName}</p>
-                    <p className="text-[11px] font-mono tabular-nums text-[var(--nb-muted)]">
-                      {account.accountNumber} · {account.ifscCode}
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-semibold text-[var(--nb-link)] shrink-0">Use</span>
-                </button>
-              ))}
-            </div>
+            {userBeneficiaries.length === 0 && otherOwnAccounts.length === 0 ? (
+              <p className="text-xs text-[var(--nb-muted)] mt-3 pt-3 border-t border-[var(--nb-border)]">
+                No saved payees yet. Check &ldquo;Save recipient&rdquo; on any transfer to add one here.
+              </p>
+            ) : (
+              <div className="mt-3 divide-y divide-[var(--nb-border)] border-t border-[var(--nb-border)]">
+                {userBeneficiaries.slice(0, 6).map((ben) => (
+                  <button
+                    key={ben.id}
+                    type="button"
+                    onClick={() => {
+                      setStep(1);
+                      handleSelectBeneficiary(ben.id);
+                    }}
+                    className="w-full py-2.5 text-left hover:bg-[var(--nb-surface-hover)] px-2 -mx-2 rounded transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[var(--nb-ink)] truncate">{ben.name}</p>
+                      <p className="text-[11px] font-mono tabular-nums text-[var(--nb-muted)]">
+                        {maskAccountNumber(ben.accountNumber)} · {ben.ifscCode}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[var(--nb-link)] shrink-0">Use</span>
+                  </button>
+                ))}
+                {otherOwnAccounts.map((acc) => (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => {
+                      setStep(1);
+                      setSelectedBeneficiaryId('');
+                      setAccountNumber(acc.accountNumber);
+                      setIfscCode(acc.ifscCode);
+                      setBankName('NexaBank India');
+                      setError(null);
+                    }}
+                    className="w-full py-2.5 text-left hover:bg-[var(--nb-surface-hover)] px-2 -mx-2 rounded transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[var(--nb-ink)] truncate">{acc.accountType} (Self)</p>
+                      <p className="text-[11px] font-mono tabular-nums text-[var(--nb-muted)]">
+                        {maskAccountNumber(acc.accountNumber)} · {acc.ifscCode}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[var(--nb-link)] shrink-0">Use</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-5 text-xs space-y-2.5">

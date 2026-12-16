@@ -20,6 +20,7 @@ export const AdminAccountsView: React.FC = () => {
   const [adjType, setAdjType] = useState<'credit' | 'debit'>('credit');
   const [adjAmount, setAdjAmount] = useState('');
   const [adjRemarks, setAdjRemarks] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
   const accounts = useMemo(() => {
@@ -47,35 +48,46 @@ export const AdminAccountsView: React.FC = () => {
     setAdjAmount('');
     setAdjRemarks('');
     setModalError(null);
+    setSubmitting(false);
   };
 
-  const handleSaveLimit = (e: React.FormEvent) => {
+  const handleSaveLimit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAccount) return;
+    if (!editingAccount || submitting) return;
     setModalError(null);
-    const res = adminUpdateAccountLimit(editingAccount.id, parseFloat(limitStr));
-    if (!res.ok) {
-      setModalError(res.error ?? 'Failed to update limit.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await adminUpdateAccountLimit(editingAccount.id, parseFloat(limitStr));
+      if (!res.ok) {
+        setModalError(res.error ?? 'Failed to update limit.');
+        return;
+      }
+      setEditingAccount(null);
+    } finally {
+      setSubmitting(false);
     }
-    setEditingAccount(null);
   };
 
-  const handlePostAdjustment = (e: React.FormEvent) => {
+  const handlePostAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAccount) return;
+    if (!editingAccount || submitting) return;
     setModalError(null);
-    const res = adminPostAdjustment(
-      editingAccount.id,
-      adjType,
-      parseFloat(adjAmount) || 0,
-      adjRemarks
-    );
-    if (!res.ok) {
-      setModalError(res.error ?? 'Failed to post adjustment.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await adminPostAdjustment(
+        editingAccount.id,
+        adjType,
+        parseFloat(adjAmount) || 0,
+        adjRemarks
+      );
+      if (!res.ok) {
+        setModalError(res.error ?? 'Failed to post adjustment.');
+        return;
+      }
+      setEditingAccount(null);
+    } finally {
+      setSubmitting(false);
     }
-    setEditingAccount(null);
   };
 
   return (
@@ -164,7 +176,7 @@ export const AdminAccountsView: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => adminToggleAccountFreeze(acc.id)}
+                        onClick={() => void adminToggleAccountFreeze(acc.id)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded border ${
                           acc.status === 'active'
                             ? 'text-[var(--nb-error)] border-[var(--nb-error)]/35 hover:bg-[var(--nb-error)]/5'
@@ -240,9 +252,10 @@ export const AdminAccountsView: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md whitespace-nowrap"
+                    disabled={submitting}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md whitespace-nowrap"
                   >
-                    Save Limit
+                    {submitting ? 'Saving...' : 'Save Limit'}
                   </button>
                 </div>
               </form>
@@ -282,6 +295,7 @@ export const AdminAccountsView: React.FC = () => {
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => setEditingAccount(null)}
                     className="px-3.5 py-2 text-xs font-semibold text-[var(--nb-muted)] border border-[var(--nb-border)] rounded-md"
                   >
@@ -289,9 +303,10 @@ export const AdminAccountsView: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+                    disabled={submitting}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
                   >
-                    Post Adjustment
+                    {submitting ? 'Posting...' : 'Post Adjustment'}
                   </button>
                 </div>
               </form>

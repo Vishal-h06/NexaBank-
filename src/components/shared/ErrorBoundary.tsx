@@ -1,5 +1,4 @@
 import React from 'react';
-import { STORAGE_KEY } from '../../data/seedData';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -23,12 +22,6 @@ export class ErrorBoundary extends React.Component<
   }
 
   handleReset = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem('nexabank_theme_mode');
-    } catch {
-      // ignore storage errors
-    }
     window.location.reload();
   };
 
@@ -48,7 +41,7 @@ export class ErrorBoundary extends React.Component<
               onClick={this.handleReset}
               className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
             >
-              Reset Local Demo Storage &amp; Reload
+              Reload NexaBank
             </button>
           </div>
         </div>

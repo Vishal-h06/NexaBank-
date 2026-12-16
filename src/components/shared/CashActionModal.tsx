@@ -20,6 +20,7 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
   const [accountId, setAccountId] = useState(defaultAccountId ?? userAccounts[0]?.id ?? '');
   const [amountStr, setAmountStr] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,6 +29,7 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
       setAmountStr('');
       setRemarks('');
       setError(null);
+      setSubmitting(false);
     }
   }, [mode, defaultAccountId, userAccounts]);
 
@@ -41,25 +43,31 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
       : selectedAccount.balance - parsedAmount
     : 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     if (!selectedAccount) {
       setError('No active account selected.');
       return;
     }
-    const res =
-      mode === 'deposit'
-        ? simulateDeposit(selectedAccount.id, parsedAmount, remarks)
-        : simulateWithdrawal(selectedAccount.id, parsedAmount, remarks);
+    setSubmitting(true);
+    try {
+      const res =
+        mode === 'deposit'
+          ? await simulateDeposit(selectedAccount.id, parsedAmount, remarks)
+          : await simulateWithdrawal(selectedAccount.id, parsedAmount, remarks);
 
-    if (!res.ok) {
-      setError(res.error ?? 'Unable to complete transaction.');
-      return;
-    }
-    onClose();
-    if (res.data) {
-      setSelectedReceiptTx(res.data);
+      if (!res.ok) {
+        setError(res.error ?? 'Unable to complete transaction.');
+        return;
+      }
+      onClose();
+      if (res.data) {
+        setSelectedReceiptTx(res.data);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -188,6 +196,7 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
               className="px-4 py-2 text-xs font-semibold text-[var(--nb-muted)] hover:text-[var(--nb-ink)] border border-[var(--nb-border)] rounded-md"
             >
@@ -195,9 +204,14 @@ export const CashActionModal: React.FC<CashActionModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md transition-colors"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md transition-colors"
             >
-              {mode === 'deposit' ? 'Confirm Deposit' : 'Confirm Withdrawal'}
+              {submitting
+                ? 'Processing...'
+                : mode === 'deposit'
+                ? 'Confirm Deposit'
+                : 'Confirm Withdrawal'}
             </button>
           </div>
         </form>

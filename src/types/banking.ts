@@ -30,7 +30,7 @@ export interface User {
   id: string;
   fullName: string;
   email: string;
-  password: string;
+  password?: string;
   phone: string;
   address: string;
   city: string;
@@ -62,6 +62,7 @@ export interface Transaction {
   id: string;
   accountId: string;
   userId: string;
+  senderUserId?: string;
   timestamp: string;
   description: string;
   counterpartyName: string;
@@ -92,6 +93,7 @@ export interface Beneficiary {
 export interface BankNotification {
   id: string;
   userId: string;
+  senderUserId?: string;
   category: NotificationCategory;
   title: string;
   message: string;
@@ -121,6 +123,16 @@ export interface SupportTicket {
   message: string;
   status: 'open' | 'in_review' | 'resolved';
   createdAt: string;
+}
+
+export interface SystemSetting {
+  id: string;
+  defaultDailyLimit: number;
+  maxSingleTransfer: number;
+  maintenanceBanner: string;
+  allowNewRegistrations: boolean;
+  updatedBy: string;
+  updatedAt: string;
 }
 
 export interface BankingStore {

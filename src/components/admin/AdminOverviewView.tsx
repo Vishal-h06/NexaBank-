@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { ArrowRight, Flag } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Flag, Save, Settings } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { AdminNavId } from '../../types/banking';
 import { formatDateOnly, formatDateTime, formatINR } from '../../utils/formatters';
@@ -11,7 +11,54 @@ interface AdminOverviewViewProps {
 }
 
 export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ onNavigate }) => {
-  const { store, setSelectedReceiptTx, adminUpdateTicketStatus } = useBanking();
+  const {
+    store,
+    systemSettings,
+    setSelectedReceiptTx,
+    adminUpdateTicketStatus,
+    adminUpdateSystemSettings,
+  } = useBanking();
+
+  const [defaultLimitStr, setDefaultLimitStr] = useState(
+    String(systemSettings?.defaultDailyLimit ?? 200000)
+  );
+  const [maxTransferStr, setMaxTransferStr] = useState(
+    String(systemSettings?.maxSingleTransfer ?? 1000000)
+  );
+  const [maintenanceBanner, setMaintenanceBanner] = useState(
+    systemSettings?.maintenanceBanner ?? ''
+  );
+  const [allowNewRegistrations, setAllowNewRegistrations] = useState(
+    systemSettings?.allowNewRegistrations ?? true
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!systemSettings) return;
+    setDefaultLimitStr(String(systemSettings.defaultDailyLimit));
+    setMaxTransferStr(String(systemSettings.maxSingleTransfer));
+    setMaintenanceBanner(systemSettings.maintenanceBanner ?? '');
+    setAllowNewRegistrations(systemSettings.allowNewRegistrations);
+  }, [systemSettings]);
+
+  const handleSaveSystemSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingSettings) return;
+    setSettingsError(null);
+    setSavingSettings(true);
+    try {
+      const res = await adminUpdateSystemSettings({
+        defaultDailyLimit: parseFloat(defaultLimitStr) || 200000,
+        maxSingleTransfer: parseFloat(maxTransferStr) || 1000000,
+        maintenanceBanner: maintenanceBanner.trim(),
+        allowNewRegistrations,
+      });
+      if (!res.ok) setSettingsError(res.error ?? 'Failed to save system settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const metrics = useMemo(() => {
     const customers = store.users.filter((u) => u.role === 'customer');
@@ -196,7 +243,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ onNavigate
                   <button
                     type="button"
                     onClick={() =>
-                      adminUpdateTicketStatus(
+                      void adminUpdateTicketStatus(
                         tkt.id,
                         tkt.status === 'open' ? 'in_review' : 'resolved'
                       )
@@ -210,6 +257,94 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({ onNavigate
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Admin Dashboard Settings */}
+      <section className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6">
+        <div className="flex items-center gap-2 pb-3 border-b border-[var(--nb-border)]">
+          <Settings className="w-4 h-4 text-[var(--nb-brand-text)]" />
+          <div>
+            <h3 className="text-sm font-bold text-[var(--nb-ink)]">Admin Dashboard &amp; Policy Settings</h3>
+            <p className="text-xs text-[var(--nb-muted)]">
+              Global banking limits, portal announcement banner, and customer registration controls saved permanently to the database.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveSystemSettings} className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">
+                Default Daily Limit (INR)
+              </label>
+              <input
+                type="number"
+                min={10000}
+                max={5000000}
+                step={10000}
+                required
+                value={defaultLimitStr}
+                onChange={(e) => setDefaultLimitStr(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono tabular-nums border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">
+                Max Single Transfer (INR)
+              </label>
+              <input
+                type="number"
+                min={10000}
+                max={10000000}
+                step={10000}
+                required
+                value={maxTransferStr}
+                onChange={(e) => setMaxTransferStr(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono tabular-nums border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+
+            <div className="flex items-end pb-1">
+              <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--nb-ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowNewRegistrations}
+                  onChange={(e) => setAllowNewRegistrations(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--nb-primary)]"
+                />
+                <span>Allow New Customer Registrations</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">
+              Global Announcement / Maintenance Banner (Optional)
+            </label>
+            <input
+              type="text"
+              maxLength={160}
+              value={maintenanceBanner}
+              onChange={(e) => setMaintenanceBanner(e.target.value)}
+              placeholder="Leave blank for normal operation, or enter a bank-wide notice..."
+              className="w-full px-3 py-2 text-xs border border-[var(--nb-border)] rounded-md"
+            />
+          </div>
+
+          {settingsError && <p className="text-xs text-[var(--nb-error)]">{settingsError}</p>}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingSettings ? 'Saving...' : 'Save System Settings'}</span>
+            </button>
+          </div>
+        </form>
       </section>
     </div>
   );

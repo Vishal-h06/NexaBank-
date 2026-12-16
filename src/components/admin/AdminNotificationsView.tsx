@@ -10,6 +10,7 @@ export const AdminNotificationsView: React.FC = () => {
   const [category, setCategory] = useState<NotificationCategory>('system');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const customers = useMemo(
@@ -17,16 +18,22 @@ export const AdminNotificationsView: React.FC = () => {
     [store.users]
   );
 
-  const handleDispatch = (e: React.FormEvent) => {
+  const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
-    const res = adminSendNotification({ targetUserId, category, title, message });
-    if (!res.ok) {
-      setError(res.error ?? 'Failed to dispatch notification.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await adminSendNotification({ targetUserId, category, title, message });
+      if (!res.ok) {
+        setError(res.error ?? 'Failed to dispatch notification.');
+        return;
+      }
+      setTitle('');
+      setMessage('');
+    } finally {
+      setSubmitting(false);
     }
-    setTitle('');
-    setMessage('');
   };
 
   return (
@@ -105,10 +112,11 @@ export const AdminNotificationsView: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+            disabled={submitting}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Dispatch Notification</span>
+            <span>{submitting ? 'Dispatching...' : 'Dispatch Notification'}</span>
           </button>
         </form>
 

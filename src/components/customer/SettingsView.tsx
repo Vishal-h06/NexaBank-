@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Moon, RotateCcw, Save, Shield, Sun, User as UserIcon, Volume2, VolumeX } from 'lucide-react';
+import { Moon, Save, Shield, ShieldCheck, Sun, User as UserIcon, Volume2, VolumeX } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { formatINR, maskAccountNumber } from '../../utils/formatters';
@@ -10,7 +10,6 @@ export const SettingsView: React.FC = () => {
     userAccounts,
     updateProfile,
     updateSecuritySettings,
-    resetDemoData,
     pushToast,
     soundEnabled,
     setSoundEnabled,
@@ -21,10 +20,9 @@ export const SettingsView: React.FC = () => {
   const [phone, setPhone] = useState(currentUser?.phone ?? '');
   const [address, setAddress] = useState(currentUser?.address ?? '');
   const [city, setCity] = useState(currentUser?.city ?? '');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [profileErr, setProfileErr] = useState<string | null>(null);
 
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [twoFactor, setTwoFactor] = useState(currentUser?.twoFactorEnabled ?? true);
   const [loginAlerts, setLoginAlerts] = useState(currentUser?.loginAlertsEnabled ?? true);
   const [emailAlerts, setEmailAlerts] = useState(currentUser?.emailNotificationsEnabled ?? true);
@@ -32,49 +30,41 @@ export const SettingsView: React.FC = () => {
   const [dailyLimitStr, setDailyLimitStr] = useState(
     String(userAccounts[0]?.dailyTransferLimit ?? 250000)
   );
+  const [savingPrefs, setSavingPrefs] = useState(false);
   const [secErr, setSecErr] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   if (!currentUser) return null;
 
-  const handleProfileSave = (e: React.FormEvent) => {
+  const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProfile) return;
     setProfileErr(null);
-    const res = updateProfile({ fullName, phone, address, city });
-    if (!res.ok) setProfileErr(res.error ?? 'Failed to save profile.');
+    setSavingProfile(true);
+    try {
+      const res = await updateProfile({ fullName, phone, address, city });
+      if (!res.ok) setProfileErr(res.error ?? 'Failed to save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
-  const handlePasswordChange = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePreferencesSave = async () => {
+    if (savingPrefs) return;
     setSecErr(null);
-    if (newPassword.length < 6) {
-      setSecErr('New password must be at least 6 characters.');
-      return;
+    setSavingPrefs(true);
+    try {
+      const parsedLimit = parseFloat(dailyLimitStr);
+      const res = await updateSecuritySettings({
+        twoFactorEnabled: twoFactor,
+        loginAlertsEnabled: loginAlerts,
+        emailNotificationsEnabled: emailAlerts,
+        accountIdForLimit: selectedLimitAcc,
+        newDailyLimit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
+      });
+      if (!res.ok) setSecErr(res.error ?? 'Could not save preferences.');
+    } finally {
+      setSavingPrefs(false);
     }
-    if (newPassword !== confirmPassword) {
-      setSecErr('Passwords do not match.');
-      return;
-    }
-    const res = updateSecuritySettings({ newPassword });
-    if (!res.ok) {
-      setSecErr(res.error ?? 'Unable to update password.');
-      return;
-    }
-    setNewPassword('');
-    setConfirmPassword('');
-  };
-
-  const handlePreferencesSave = () => {
-    setSecErr(null);
-    const parsedLimit = parseFloat(dailyLimitStr);
-    const res = updateSecuritySettings({
-      twoFactorEnabled: twoFactor,
-      loginAlertsEnabled: loginAlerts,
-      emailNotificationsEnabled: emailAlerts,
-      accountIdForLimit: selectedLimitAcc,
-      newDailyLimit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
-    });
-    if (!res.ok) setSecErr(res.error ?? 'Could not save preferences.');
   };
 
   const handleAccountChange = (accId: string) => {
@@ -88,7 +78,7 @@ export const SettingsView: React.FC = () => {
       <div>
         <h2 className="text-xl font-bold text-[var(--nb-ink)]">Account Settings</h2>
         <p className="text-xs text-[var(--nb-muted)] mt-1">
-          Manage your appearance preference, profile details, security controls, daily transfer limits, and demo state.
+          Manage your appearance preference, sound chimes, profile details, security controls, and daily transfer limits.
         </p>
       </div>
 
@@ -308,10 +298,11 @@ export const SettingsView: React.FC = () => {
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+              disabled={savingProfile}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Save Profile</span>
+              <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
             </button>
           </div>
         </form>
@@ -405,99 +396,30 @@ export const SettingsView: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={handlePreferencesSave}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+                disabled={savingPrefs}
+                onClick={() => void handlePreferencesSave()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
               >
-                Save Security Preferences
+                {savingPrefs ? 'Saving...' : 'Save Security Preferences'}
               </button>
             </div>
           </div>
 
-          {/* Password Update */}
-          <form
-            onSubmit={handlePasswordChange}
-            className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 space-y-4"
-          >
+          {/* Cloud Identity & Sync Box */}
+          <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 space-y-3">
             <div className="flex items-center gap-2 pb-3 border-b border-[var(--nb-border)]">
-              <Lock className="w-4 h-4 text-[var(--nb-brand-text)]" />
-              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Update Demo Password</h3>
+              <ShieldCheck className="w-4 h-4 text-[var(--nb-success)]" />
+              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Identity & Cloud Synchronization</h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">New Password</label>
-                <input
-                  type="password"
-                  minLength={6}
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">
-                  Confirm Password
-                </label>
-                <input
-                  type="password"
-                  minLength={6}
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs font-semibold text-[var(--nb-brand-text)] bg-[var(--nb-surface)] border border-[var(--nb-border)] hover:bg-[var(--nb-surface-hover)] rounded-md"
-              >
-                Change Password
-              </button>
-            </div>
-          </form>
+            <p className="text-xs text-[var(--nb-muted)] leading-relaxed">
+              Your NexaBank portal is protected by verified Google Authentication (<span className="font-mono text-[var(--nb-ink)]">{currentUser.email}</span>).
+              All account balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}),
+              beneficiaries, and transaction ledgers are stored permanently in the centralized cloud
+              database and sync automatically across your devices.
+            </p>
+          </div>
         </div>
       </div>
-
-      {/* Educational Demo Reset Box */}
-      <section className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="text-sm font-bold text-[var(--nb-ink)]">Educational Demo Data Management</h3>
-          <p className="text-xs text-[var(--nb-muted)] mt-1 max-w-2xl">
-            All balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}), ledgers,
-            and users are stored locally in your browser. Resetting restores the original pre-seeded
-            multi-user dataset and signs you out.
-          </p>
-        </div>
-        {!confirmReset ? (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[var(--nb-error)] bg-[var(--nb-surface)] border border-[var(--nb-error)]/35 hover:bg-[var(--nb-error)]/5 rounded-md whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Demo Data</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setConfirmReset(false)}
-              className="px-3 py-2 text-xs font-semibold text-[var(--nb-muted)] border border-[var(--nb-border)] rounded-md"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={resetDemoData}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[var(--nb-error)] hover:bg-[#c14440] rounded-md whitespace-nowrap"
-            >
-              Confirm Full Reset
-            </button>
-          </div>
-        )}
-      </section>
     </div>
   );
 };

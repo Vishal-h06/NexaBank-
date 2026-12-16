@@ -6,8 +6,8 @@ import { StatusText } from '../shared/StatusText';
 
 const FAQS = [
   {
-    q: 'How do inter-user transfers work between registered NexaBank demo accounts?',
-    a: 'Enter any registered NexaBank demo account number (such as Priya Nair 409277315219 or Rohan Kulkarni 409266402918) in the Transfer Money screen. NexaBank verifies the recipient automatically, debits your balance, credits the recipient balance, records mirrored ledger transactions, and triggers instant notifications for both accounts.',
+    q: 'How do inter-user transfers work between registered NexaBank accounts?',
+    a: 'Enter any registered NexaBank account number in the Transfer Money screen. NexaBank verifies the recipient automatically, debits your balance, credits the recipient balance atomically, records mirrored ledger transactions, and triggers instant notifications for both accounts.',
   },
   {
     q: 'What is the difference between IMPS, NEFT, and RTGS in NexaBank?',
@@ -18,8 +18,8 @@ const FAQS = [
     a: 'Transfers fail if the amount exceeds your available balance or if Bank Administration has frozen the account. Completed transfers of ₹1,00,000 or more are automatically flagged for standard review in the Admin Transaction Monitor.',
   },
   {
-    q: 'Is NexaBank connected to real bank accounts or live payment networks?',
-    a: 'No. NexaBank is an educational simulation designed for academic project demonstrations. All accounts, INR balances, UTR numbers, and notifications live strictly inside your browser local storage.',
+    q: 'Are my account balances and transactions saved permanently?',
+    a: 'Yes. All registered profiles, INR balances, UTR receipts, beneficiaries, and notifications are persisted in our centralized cloud database and synchronized automatically across devices.',
   },
 ];
 
@@ -31,6 +31,7 @@ export const SupportView: React.FC = () => {
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('Transactions & Disputes');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const myTickets = useMemo(
@@ -46,16 +47,22 @@ export const SupportView: React.FC = () => {
     );
   }, [faqQuery]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
-    const res = submitSupportTicket(subject, category, message);
-    if (!res.ok) {
-      setError(res.error ?? 'Unable to submit ticket.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await submitSupportTicket(subject, category, message);
+      if (!res.ok) {
+        setError(res.error ?? 'Unable to submit ticket.');
+        return;
+      }
+      setSubject('');
+      setMessage('');
+    } finally {
+      setSubmitting(false);
     }
-    setSubject('');
-    setMessage('');
   };
 
   return (
@@ -164,10 +171,11 @@ export const SupportView: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+            disabled={submitting}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Submit Request to Operations</span>
+            <span>{submitting ? 'Submitting...' : 'Submit Request to Operations'}</span>
           </button>
         </form>
       </div>

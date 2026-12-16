@@ -34,10 +34,10 @@ export const StatementsView: React.FC = () => {
         };
       }
 
-      const anchor = new Date('2026-12-15T23:59:59Z').getTime();
+      const anchor = Date.now();
       const dayMs = 86400000;
       let startMs = 0;
-      let endMs = Date.now() > anchor ? Date.now() + dayMs : anchor;
+      let endMs = anchor + dayMs;
       let label = 'All Available History';
 
       if (preset === '30d') {

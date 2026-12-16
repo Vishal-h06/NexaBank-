@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Plus, Search, Star, Trash2, UserCheck, X } from 'lucide-react';
-import { useBanking } from '../../context/BankingContext';
+import { InternalAccountLookup, useBanking } from '../../context/BankingContext';
 import { TransferPrefill } from '../../types/banking';
 import { formatDateOnly, maskAccountNumber } from '../../utils/formatters';
 
@@ -26,12 +26,33 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('NEXA0001042');
   const [bankName, setBankName] = useState('NexaBank India');
+  const [internalMatch, setInternalMatch] = useState<InternalAccountLookup | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const internalMatch = useMemo(() => lookupInternalAccount(accountNumber), [
-    accountNumber,
-    lookupInternalAccount,
-  ]);
+  useEffect(() => {
+    const clean = accountNumber.replace(/\D/g, '');
+    if (clean.length < 9) {
+      setInternalMatch(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void lookupInternalAccount(clean).then((match) => {
+        if (cancelled) return;
+        setInternalMatch(match);
+        if (match) {
+          setName(match.ownerName);
+          setIfscCode(match.ifscCode);
+          setBankName('NexaBank India');
+        }
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [accountNumber, lookupInternalAccount]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -51,28 +72,29 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
   const handleAccountInput = (val: string) => {
     const clean = val.replace(/\D/g, '').slice(0, 18);
     setAccountNumber(clean);
-    const match = lookupInternalAccount(clean);
-    if (match) {
-      setName(match.owner.fullName);
-      setIfscCode(match.account.ifscCode);
-      setBankName('NexaBank India');
-    }
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError(null);
-    const res = addBeneficiary({ name, nickname, accountNumber, ifscCode, bankName });
-    if (!res.ok) {
-      setFormError(res.error ?? 'Could not add beneficiary.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await addBeneficiary({ name, nickname, accountNumber, ifscCode, bankName });
+      if (!res.ok) {
+        setFormError(res.error ?? 'Could not add beneficiary.');
+        return;
+      }
+      setName('');
+      setNickname('');
+      setAccountNumber('');
+      setIfscCode('NEXA0001042');
+      setBankName('NexaBank India');
+      setInternalMatch(null);
+      setShowAddForm(false);
+    } finally {
+      setSubmitting(false);
     }
-    setName('');
-    setNickname('');
-    setAccountNumber('');
-    setIfscCode('NEXA0001042');
-    setBankName('NexaBank India');
-    setShowAddForm(false);
   };
 
   return (
@@ -170,7 +192,7 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
           {internalMatch && (
             <div className="px-3.5 py-2 bg-[var(--nb-success)]/8 border border-[var(--nb-success)]/25 rounded-md inline-flex items-center gap-2 text-xs text-[var(--nb-success)]">
               <UserCheck className="w-4 h-4" />
-              <span>Matched NexaBank customer: {internalMatch.owner.fullName}</span>
+              <span>Matched NexaBank customer: {internalMatch.ownerName}</span>
             </div>
           )}
 
@@ -183,6 +205,7 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
           <div className="flex justify-end gap-2.5 pt-1">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setShowAddForm(false)}
               className="px-4 py-2 text-xs font-semibold text-[var(--nb-muted)] border border-[var(--nb-border)] rounded-md"
             >
@@ -190,9 +213,10 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onStartTra
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
             >
-              Save Beneficiary
+              {submitting ? 'Saving...' : 'Save Beneficiary'}
             </button>
           </div>
         </form>

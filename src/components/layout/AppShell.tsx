@@ -74,6 +74,10 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const {
     currentUser,
+    isAdminUser,
+    workspaceMode,
+    setWorkspaceMode,
+    systemSettings,
     logout,
     store,
     userTransactions,
@@ -114,7 +118,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = isAdminUser && workspaceMode === 'admin';
   const navItems = isAdmin ? ADMIN_NAV : CUSTOMER_NAV;
 
   const searchResults = useMemo(() => {
@@ -192,7 +196,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           {isAdmin ? <Shield className="w-3.5 h-3.5" /> : <Landmark className="w-3.5 h-3.5" />}
           <span>{isAdmin ? 'Admin Console' : 'Retail Banking'}</span>
         </span>
-        <span className="text-[11px] text-[var(--nb-muted)]">Demo</span>
+        <span className="text-[11px] text-[var(--nb-muted)]">Cloud</span>
       </div>
 
       {/* Navigation Links */}
@@ -231,14 +235,14 @@ export const AppShell: React.FC<AppShellProps> = ({
         })}
       </nav>
 
-      {/* Bottom Logout & Demo Note */}
+      {/* Bottom Logout & Cloud Note */}
       <div className="p-3 border-t border-[var(--nb-border)] space-y-2 shrink-0">
         <div className="px-3 py-2 bg-[var(--nb-surface-subtle)] rounded-md text-[11px] text-[var(--nb-muted)] leading-snug">
-          Educational simulation · Local demo ledger
+          Cloud ledger · Real-time sync
         </div>
         <button
           type="button"
-          onClick={logout}
+          onClick={() => void logout()}
           className="w-full flex items-center gap-3 px-3 py-2.5 text-[13.5px] font-medium text-[var(--nb-muted)] hover:text-[var(--nb-error)] hover:bg-[var(--nb-error)]/5 rounded-md transition-colors whitespace-nowrap"
         >
           <LogOut className="w-4 h-4 shrink-0" />
@@ -504,6 +508,19 @@ export const AppShell: React.FC<AppShellProps> = ({
                       <p className="text-xs font-semibold text-[var(--nb-ink)] truncate">{currentUser.fullName}</p>
                       <p className="text-[11px] text-[var(--nb-muted)] truncate">{currentUser.email}</p>
                     </div>
+                    {isAdminUser && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWorkspaceMode(isAdmin ? 'customer' : 'admin');
+                          setProfileOpen(false);
+                        }}
+                        className="w-full px-3.5 py-2 text-xs text-left text-[var(--nb-link)] font-semibold hover:bg-[var(--nb-surface-subtle)] flex items-center gap-2"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>{isAdmin ? 'Switch to Retail Portal' : 'Switch to Admin Console'}</span>
+                      </button>
+                    )}
                     {!isAdmin && (
                       <button
                         type="button"
@@ -556,7 +573,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       type="button"
                       onClick={() => {
                         setProfileOpen(false);
-                        logout();
+                        void logout();
                       }}
                       className="w-full px-3.5 py-2 text-xs text-left text-[var(--nb-error)] hover:bg-[var(--nb-error)]/10 flex items-center gap-2"
                     >
@@ -572,6 +589,12 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Main Scrollable Viewport */}
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          {systemSettings?.maintenanceBanner?.trim() && (
+            <div className="mb-5 px-4 py-2.5 bg-[var(--nb-surface)] border border-[var(--nb-warning)]/40 rounded-md text-xs text-[var(--nb-ink)] flex items-center gap-2.5 no-print">
+              <Megaphone className="w-4 h-4 text-[var(--nb-warning)] shrink-0" />
+              <span>{systemSettings.maintenanceBanner}</span>
+            </div>
+          )}
           {children}
         </main>
       </div>

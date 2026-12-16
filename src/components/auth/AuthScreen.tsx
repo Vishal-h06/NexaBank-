@@ -1,54 +1,52 @@
 import React, { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck, UserCheck } from 'lucide-react';
+import { ArrowRight, Lock, ShieldCheck } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { AccountType } from '../../types/banking';
 import { NexaLogo } from '../shared/NexaLogo';
 
 export const AuthScreen: React.FC = () => {
-  const { login, register } = useBanking();
+  const { loginWithGoogle, registerWithGoogle, systemSettings } = useBanking();
   const [mode, setMode] = useState<'login' | 'register'>('login');
-
-  // Login form state
-  const [email, setEmail] = useState('aarav.mehta@nexabank.demo');
-  const [password, setPassword] = useState('Nexa@123');
-  const [showPassword, setShowPassword] = useState(false);
 
   // Register form state
   const [fullName, setFullName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
   const [phone, setPhone] = useState('+91 ');
   const [city, setCity] = useState('Mumbai, Maharashtra');
   const [accountType, setAccountType] = useState<AccountType>('Savings Advantage');
 
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const registrationsDisabled = systemSettings?.allowNewRegistrations === false;
+
+  const handleGoogleLogin = async () => {
+    if (submitting) return;
     setError(null);
-    const res = login(email, password);
-    if (!res.ok) setError(res.error ?? 'Authentication failed.');
+    setSubmitting(true);
+    try {
+      const res = await loginWithGoogle();
+      if (!res.ok) setError(res.error ?? 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
-    const res = register({
-      fullName,
-      email: regEmail,
-      password: regPassword,
-      phone,
-      city,
-      accountType,
-    });
-    if (!res.ok) setError(res.error ?? 'Registration failed.');
-  };
-
-  const fillDemo = (demoEmail: string, demoPass: string) => {
-    setMode('login');
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await registerWithGoogle({
+        fullName,
+        phone,
+        city,
+        accountType,
+      });
+      if (!res.ok) setError(res.error ?? 'Registration failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -67,7 +65,7 @@ export const AuthScreen: React.FC = () => {
             </h1>
             <p className="mt-4 text-sm leading-relaxed text-[#C9D6E6]">
               Manage INR accounts, execute verified IMPS, NEFT, and RTGS transfers between
-              registered demo users, inspect running balance statements, and monitor real-time
+              registered users, inspect running balance statements, and monitor real-time
               security notifications.
             </p>
           </div>
@@ -79,7 +77,7 @@ export const AuthScreen: React.FC = () => {
                 <span>Double-Entry Ledger</span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-[#B2C4DA]">
-                Transfers between demo customers update both balances, UTR receipts, and alert streams atomically.
+                Transfers between customers update both balances, UTR receipts, and alert streams atomically in the cloud.
               </p>
             </div>
             <div>
@@ -94,12 +92,12 @@ export const AuthScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Educational Simulation Disclaimer */}
+        {/* Cloud Persistence Notice */}
         <div className="mt-10 pt-6 border-t border-white/15">
-          <p className="text-xs font-semibold text-white">Educational Simulation Environment</p>
+          <p className="text-xs font-semibold text-white">Centralized Cloud Ledger</p>
           <p className="mt-1 text-xs leading-relaxed text-[#A3B8D4]">
-            NexaBank is an academic fintech demonstration using simulated INR balances stored in
-            your browser&apos;s local storage. Never enter real bank credentials or sensitive financial data.
+            NexaBank persists accounts, transfers, beneficiaries, and notifications in a
+            centralized cloud database so your balances stay synchronized across every device.
           </p>
         </div>
       </aside>
@@ -136,57 +134,17 @@ export const AuthScreen: React.FC = () => {
                     : 'border-transparent text-[var(--nb-muted)] hover:text-[var(--nb-ink)]'
                 }`}
               >
-                Open Demo Account
+                Open Account
               </button>
             </div>
 
             {mode === 'login' ? (
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <div className="space-y-5">
                 <div>
                   <h2 className="text-lg font-bold text-[var(--nb-ink)]">Access your NexaBank portal</h2>
                   <p className="text-xs text-[var(--nb-muted)] mt-1">
-                    Enter your registered demo email and password to continue.
+                    Sign in with your verified Google account to access your balances, transfers, and live notifications across devices.
                   </p>
-                </div>
-
-                <div>
-                  <label htmlFor="login-email" className="block text-xs font-semibold text-[var(--nb-ink)] mb-1.5">
-                    Email Address
-                  </label>
-                  <input
-                    id="login-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@nexabank.demo"
-                    className="w-full px-3.5 py-2.5 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)] focus:border-[var(--nb-link)]"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="login-password" className="block text-xs font-semibold text-[var(--nb-ink)] mb-1.5">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="login-password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter password"
-                      className="w-full pl-3.5 pr-10 py-2.5 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)] focus:border-[var(--nb-link)]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((s) => !s)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--nb-muted)] hover:text-[var(--nb-ink)]"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
                 </div>
 
                 {error && (
@@ -196,19 +154,36 @@ export const AuthScreen: React.FC = () => {
                 )}
 
                 <button
-                  type="submit"
-                  className="w-full py-2.5 px-4 bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] text-white text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2"
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 text-white text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2.5"
                 >
-                  <span>Sign In to Portal</span>
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
+                    />
+                  </svg>
+                  <span>{submitting ? 'Authenticating...' : 'Sign In with Google'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
-              </form>
+
+                <div className="pt-4 border-t border-[var(--nb-border)] text-xs text-[var(--nb-muted)] space-y-1.5 leading-relaxed">
+                  <p className="font-semibold text-[var(--nb-ink)]">Cross-Device Cloud Access</p>
+                  <p>
+                    New users signing in for the first time are automatically provisioned an IFSC
+                    INR account with ₹25,000.00 opening balance. Use &ldquo;Open Account&rdquo; to
+                    customize your profile and account type first.
+                  </p>
+                </div>
+              </div>
             ) : (
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                 <div>
-                  <h2 className="text-lg font-bold text-[var(--nb-ink)]">Create educational bank account</h2>
+                  <h2 className="text-lg font-bold text-[var(--nb-ink)]">Create NexaBank account</h2>
                   <p className="text-xs text-[var(--nb-muted)] mt-1">
-                    Automatically provisions an IFSC account with ₹25,000.00 simulated balance.
+                    Provisions a verified IFSC account with ₹25,000.00 opening balance linked to your Google identity.
                   </p>
                 </div>
 
@@ -220,18 +195,6 @@ export const AuthScreen: React.FC = () => {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g., Ananya Sharma"
-                    className="w-full px-3.5 py-2 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="ananya@example.com"
                     className="w-full px-3.5 py-2 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
                   />
                 </div>
@@ -261,29 +224,21 @@ export const AuthScreen: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">City</label>
-                    <input
-                      type="text"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Password</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="Min. 6 characters"
-                      className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">City</label>
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md text-[var(--nb-ink)]"
+                  />
                 </div>
+
+                {registrationsDisabled && (
+                  <p className="text-xs text-[var(--nb-warning)] bg-[var(--nb-warning)]/10 border border-[var(--nb-warning)]/25 rounded-md px-3 py-2">
+                    New customer onboarding is temporarily paused by Bank Administration.
+                  </p>
+                )}
 
                 {error && (
                   <p className="text-xs text-[var(--nb-error)] bg-[var(--nb-error)]/8 border border-[var(--nb-error)]/25 rounded-md px-3 py-2">
@@ -293,57 +248,14 @@ export const AuthScreen: React.FC = () => {
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] text-white text-sm font-semibold rounded-md transition-colors"
+                  disabled={submitting || registrationsDisabled}
+                  className="w-full py-2.5 px-4 bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 text-white text-sm font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  Open Simulated Account
+                  <span>{submitting ? 'Opening Account...' : 'Continue with Google & Open Account'}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
             )}
-
-            {/* Quick Demo Credential Fill */}
-            <div className="mt-6 pt-5 border-t border-[var(--nb-border)]">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--nb-ink)] mb-2.5">
-                <UserCheck className="w-3.5 h-3.5 text-[var(--nb-link)]" />
-                <span>Quick Demo Credentials (One-Click Fill)</span>
-              </div>
-              <div className="divide-y divide-[var(--nb-border)] border border-[var(--nb-border)] rounded-md overflow-hidden text-xs">
-                <button
-                  type="button"
-                  onClick={() => fillDemo('aarav.mehta@nexabank.demo', 'Nexa@123')}
-                  className="w-full px-3 py-2.5 bg-[var(--nb-surface-subtle)] hover:bg-[var(--nb-surface-hover)] flex items-center justify-between text-left transition-colors"
-                >
-                  <div>
-                    <span className="font-semibold text-[var(--nb-ink)] block">Aarav Mehta</span>
-                    <span className="text-[var(--nb-muted)] font-mono text-[11px]">aarav.mehta@nexabank.demo</span>
-                  </div>
-                  <span className="text-[var(--nb-link)] font-semibold">Retail Customer</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => fillDemo('priya.nair@nexabank.demo', 'Nexa@123')}
-                  className="w-full px-3 py-2.5 bg-[var(--nb-surface)] hover:bg-[var(--nb-surface-hover)] flex items-center justify-between text-left transition-colors"
-                >
-                  <div>
-                    <span className="font-semibold text-[var(--nb-ink)] block">Priya Nair</span>
-                    <span className="text-[var(--nb-muted)] font-mono text-[11px]">priya.nair@nexabank.demo</span>
-                  </div>
-                  <span className="text-[var(--nb-link)] font-semibold">Retail Customer</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => fillDemo('admin@nexabank.demo', 'Admin@123')}
-                  className="w-full px-3 py-2.5 bg-[var(--nb-surface-subtle)] hover:bg-[var(--nb-surface-hover)] flex items-center justify-between text-left transition-colors"
-                >
-                  <div>
-                    <span className="font-semibold text-[var(--nb-ink)] block">Vikram Deshmukh</span>
-                    <span className="text-[var(--nb-muted)] font-mono text-[11px]">admin@nexabank.demo</span>
-                  </div>
-                  <span className="text-[var(--nb-brand-text)] font-semibold">Bank Admin</span>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       </main>

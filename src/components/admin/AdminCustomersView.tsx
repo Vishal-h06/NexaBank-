@@ -18,6 +18,7 @@ export const AdminCustomersView: React.FC = () => {
   const [city, setCity] = useState('Mumbai, Maharashtra');
   const [accountType, setAccountType] = useState<AccountType>('Savings Advantage');
   const [openingBalance, setOpeningBalance] = useState('50000');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const customers = useMemo(() => {
@@ -36,26 +37,32 @@ export const AdminCustomersView: React.FC = () => {
       });
   }, [store.users, search, statusFilter]);
 
-  const handleOnboard = (e: React.FormEvent) => {
+  const handleOnboard = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
-    const res = adminCreateCustomer({
-      fullName,
-      email,
-      phone,
-      city,
-      accountType,
-      openingBalance: parseFloat(openingBalance) || 0,
-    });
-    if (!res.ok) {
-      setError(res.error ?? 'Could not create customer.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await adminCreateCustomer({
+        fullName,
+        email,
+        phone,
+        city,
+        accountType,
+        openingBalance: parseFloat(openingBalance) || 0,
+      });
+      if (!res.ok) {
+        setError(res.error ?? 'Could not create customer.');
+        return;
+      }
+      setFullName('');
+      setEmail('');
+      setPhone('+91 ');
+      setOpeningBalance('50000');
+      setShowCreate(false);
+    } finally {
+      setSubmitting(false);
     }
-    setFullName('');
-    setEmail('');
-    setPhone('+91 ');
-    setOpeningBalance('50000');
-    setShowCreate(false);
   };
 
   return (
@@ -64,7 +71,7 @@ export const AdminCustomersView: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-[var(--nb-ink)]">Customer Management</h2>
           <p className="text-xs text-[var(--nb-muted)] mt-1">
-            Inspect retail profiles, onboard demo customers, and enforce account access status.
+            Inspect retail profiles, onboard customers, and enforce account access status.
           </p>
         </div>
 
@@ -106,7 +113,7 @@ export const AdminCustomersView: React.FC = () => {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="siddharth@nexabank.demo"
+                placeholder="siddharth@example.com"
                 className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
               />
             </div>
@@ -160,6 +167,7 @@ export const AdminCustomersView: React.FC = () => {
           <div className="flex justify-end gap-2">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setShowCreate(false)}
               className="px-4 py-2 text-xs font-semibold text-[var(--nb-muted)] border border-[var(--nb-border)] rounded-md"
             >
@@ -167,9 +175,10 @@ export const AdminCustomersView: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] disabled:opacity-60 rounded-md"
             >
-              Create Customer Profile
+              {submitting ? 'Creating...' : 'Create Customer Profile'}
             </button>
           </div>
         </form>
@@ -252,7 +261,7 @@ export const AdminCustomersView: React.FC = () => {
                     <td className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => adminToggleUserStatus(user.id)}
+                        onClick={() => void adminToggleUserStatus(user.id)}
                         className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors ${
                           user.status === 'active'
                             ? 'text-[var(--nb-error)] border-[var(--nb-error)]/35 hover:bg-[var(--nb-error)]/5'
