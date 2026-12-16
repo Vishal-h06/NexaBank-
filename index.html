@@ -36,17 +36,58 @@
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      window.addEventListener('error', function (ev) {
-        var root = document.getElementById('root');
-        if (root && !root.hasChildNodes()) {
-          root.innerHTML =
-            '<div style="max-width:480px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;border:1px solid #E6EBF1;border-radius:8px;background:#FFFFFF;color:#172B43;">' +
-            '<h2 style="margin:0 0 8px;font-size:16px;">NexaBank failed to load</h2>' +
-            '<p style="margin:0;font-size:13px;color:#718096;line-height:1.5;">' +
-            (ev && ev.message ? ev.message : 'Unable to load application scripts. If hosting on GitHub Pages, make sure Settings → Pages → Source is set to GitHub Actions so the built dist/ folder is deployed.') +
-            '</p></div>';
+      (function () {
+        function showLoadError(title, detail) {
+          var root = document.getElementById('root');
+          if (!root || root.hasChildNodes()) return;
+          var box = document.createElement('div');
+          box.style.cssText =
+            'max-width:520px;margin:48px auto;padding:24px;font-family:system-ui,-apple-system,sans-serif;border:1px solid #E6EBF1;border-radius:8px;background:#FFFFFF;color:#172B43;';
+          var h2 = document.createElement('h2');
+          h2.style.cssText = 'margin:0 0 8px;font-size:16px;';
+          h2.textContent = title;
+          var p = document.createElement('p');
+          p.style.cssText = 'margin:0;font-size:13px;color:#718096;line-height:1.6;';
+          p.textContent = detail;
+          box.appendChild(h2);
+          box.appendChild(p);
+          root.appendChild(box);
         }
-      }, true);
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (target && target !== window && target.tagName === 'SCRIPT') {
+              var src = target.getAttribute('src') || target.src || 'unknown script';
+              if (src.indexOf('main.tsx') !== -1) {
+                showLoadError(
+                  'NexaBank build not deployed',
+                  'This page is serving the raw source file (' +
+                    src +
+                    ') instead of the built app. In GitHub, open Settings → Pages → Build and deployment → Source and select "GitHub Actions", then run the Deploy workflow.'
+                );
+              } else {
+                showLoadError(
+                  'NexaBank failed to load script',
+                  'Could not load "' + src + '". Verify the site base path and GitHub Actions deployment logs.'
+                );
+              }
+              return;
+            }
+            if (ev && ev.message) {
+              showLoadError('NexaBank startup error', ev.message);
+            }
+          },
+          true
+        );
+
+        window.addEventListener('unhandledrejection', function (ev) {
+          var reason = ev && ev.reason;
+          var msg = reason && reason.message ? reason.message : String(reason || 'Unhandled startup error');
+          showLoadError('NexaBank startup error', msg);
+        });
+      })();
     </script>
   </body>
 </html>
