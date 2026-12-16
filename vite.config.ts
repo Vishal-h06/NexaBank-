@@ -9,7 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function resolveBasePath(): string {
   const rawBase = process.env.VITE_BASE_PATH?.trim();
-  if (!rawBase) return './';
+  if (!rawBase) {
+    return process.env.GITHUB_ACTIONS === 'true' ? './' : '/';
+  }
   if (rawBase === './' || rawBase === '.') return './';
   const trimmed = rawBase.replace(/^\/+|\/+$/g, '');
   return trimmed ? `/${trimmed}/` : '/';
@@ -40,6 +42,22 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('firestore')) return 'firebase-firestore';
+            if (id.includes('firebase') || id.includes('@firebase')) return 'firebase-core';
+            if (id.includes('react-dom') || id.includes(`${path.sep}react${path.sep}`) || id.includes('scheduler')) {
+              return 'react-vendor';
+            }
+            if (id.includes('lucide-react') || id.includes('motion')) return 'ui-vendor';
+            return 'vendor';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

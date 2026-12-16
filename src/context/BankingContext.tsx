@@ -1,10 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -17,14 +17,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  db,
-  signInWithGoogle,
-  signOutFirebase,
-  testFirestoreConnection,
-} from '../lib/firebase';
+import { db, testFirestoreConnection } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import {
   AccountType,
@@ -85,19 +78,10 @@ interface TransferInput {
   idempotencyKey?: string;
 }
 
-interface RegisterInput {
-  fullName: string;
-  email?: string;
-  password?: string;
-  phone: string;
-  city: string;
-  accountType: AccountType;
-}
-
 interface BankingContextValue {
   store: BankingStore;
-  authReady: boolean;
-  authLoading: boolean;
+  loading: boolean;
+  workspaceError: string | null;
   currentUser: User | null;
   isAdminUser: boolean;
   workspaceMode: 'admin' | 'customer';
@@ -115,11 +99,6 @@ interface BankingContextValue {
   dismissToast: (id: string) => void;
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
-
-  // Auth
-  loginWithGoogle: () => Promise<ActionResult<User>>;
-  registerWithGoogle: (input: RegisterInput) => Promise<ActionResult<User>>;
-  logout: () => Promise<void>;
 
   // Banking operations
   lookupInternalAccount: (accountNumber: string) => Promise<InternalAccountLookup | null>;
@@ -409,12 +388,12 @@ function formatPermissionOrGenericError(err: unknown, fallback: string): string 
   return fallback;
 }
 
+const DEFAULT_PRIMARY_USER_ID = 'nexabank_primary_user';
+
 export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [authReady, setAuthReady] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [isAdminClaimDoc, setIsAdminClaimDoc] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<'admin' | 'customer'>('customer');
   const [systemSettings, setSystemSettings] = useState<SystemSetting | null>(null);
 
@@ -430,8 +409,6 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(isNotificationSoundEnabled);
 
-  const pendingOnboardingRef = useRef<RegisterInput | null>(null);
-  const explicitSignInRef = useRef<boolean>(false);
   const inFlightOpsRef = useRef<Set<string>>(new Set());
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifSyncDoneRef = useRef<boolean>(false);
@@ -458,303 +435,210 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const isAdminUser = useMemo(() => {
-    if (!currentUser) return false;
-    return (
-      currentUser.role === 'admin' ||
-      isAdminClaimDoc ||
-      currentUser.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-    );
-  }, [currentUser, isAdminClaimDoc]);
+  // Admin Console remains accessible directly via workspace switcher without login gates
+  const isAdminUser = true;
 
-  const ensureUserProvisioned = useCallback(
-    async (fbUser: FirebaseUser, regInput?: RegisterInput | null): Promise<User> => {
-      const uid = fbUser.uid;
-      const email = (fbUser.email ?? '').trim().toLowerCase();
-      const isBootstrapAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-      const userRef = doc(db, 'users', uid);
+  const ensureWorkspaceUser = useCallback(async (): Promise<User> => {
+    const primaryRef = doc(db, 'users', DEFAULT_PRIMARY_USER_ID);
 
-      let existingSnap;
-      try {
-        existingSnap = await getDoc(userRef);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `users/${uid}`);
+    let primarySnap;
+    try {
+      primarySnap = await getDoc(primaryRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `users/${DEFAULT_PRIMARY_USER_ID}`);
+    }
+
+    if (primarySnap.exists()) {
+      return mapUserDoc(primarySnap.id, primarySnap.data() as Record<string, unknown>);
+    }
+
+    // Preserve any existing customer profile in Firestore before creating a default workspace user
+    try {
+      const existingCustomers = await getDocs(
+        query(collection(db, 'users'), where('role', '==', 'customer'), limit(1))
+      );
+      if (!existingCustomers.empty) {
+        const firstDoc = existingCustomers.docs[0];
+        return mapUserDoc(firstDoc.id, firstDoc.data() as Record<string, unknown>);
       }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'users');
+    }
 
-      let adminDocExists = false;
-      try {
-        const adminSnap = await getDoc(doc(db, 'admins', uid));
-        adminDocExists = adminSnap.exists();
-      } catch {
-        adminDocExists = false;
-      }
-      setIsAdminClaimDoc(adminDocExists || isBootstrapAdmin);
+    // Fresh workspace bootstrap (atomic transaction so concurrent tabs never duplicate initial records)
+    const fullName = 'NexaBank Member';
+    const email = 'member@nexabank.in';
+    const phone = '+91 98200 00000';
+    const city = 'Mumbai, Maharashtra';
+    const accountType: AccountType = 'Savings Advantage';
+    const customerId = 'CIF-8860001';
+    const accountId = 'acc_nexabank_primary';
+    const accountNumber = generateAccountNumber([]);
+    const openingBalance = 25000;
+    const txId = 'TXN_OPENING_PRIMARY';
+    const ntfId = 'ntf_welcome_primary';
+    const audId = 'aud_register_primary';
 
-      if (existingSnap.exists()) {
-        const mapped = mapUserDoc(uid, existingSnap.data() as Record<string, unknown>);
-        if (mapped.status === 'suspended') {
-          await signOutFirebase();
-          throw new Error(
-            'This account has been suspended by Bank Administration. Contact NexaBank support.'
-          );
+    try {
+      const provisioned = await runTransaction(db, async (tx) => {
+        const checkSnap = await tx.get(primaryRef);
+        if (checkSnap.exists()) {
+          return mapUserDoc(checkSnap.id, checkSnap.data() as Record<string, unknown>);
         }
 
-        if (explicitSignInRef.current) {
-          explicitSignInRef.current = false;
-          const batch = writeBatch(db);
-          batch.update(userRef, {
-            lastLoginAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const auditId = `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-          batch.set(doc(db, 'auditLogs', auditId), {
-            id: auditId,
-            actorId: uid,
-            actorName: mapped.fullName,
-            actorRole: mapped.role,
-            action: mapped.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
-            target: mapped.customerId,
-            details: `Signed in via NexaBank Portal (${mapped.email}).`,
-            severity: 'info',
-            createdAt: serverTimestamp(),
-          });
-          if (mapped.role === 'customer' && mapped.loginAlertsEnabled) {
-            const ntfId = `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-            batch.set(doc(db, 'notifications', ntfId), {
-              id: ntfId,
-              userId: uid,
-              senderUserId: uid,
-              category: 'security',
-              title: 'Portal Sign-In Detected',
-              message: `New authenticated session started for ${mapped.fullName}.`,
-              read: false,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          try {
-            await batch.commit();
-          } catch (error) {
-            handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-          }
-        }
-
-        return mapped;
-      }
-
-      // First-time sign-in: provision user profile, initial bank account, routing entry, opening tx, welcome notice, and audit log atomically
-      const fullName =
-        regInput?.fullName?.trim() || fbUser.displayName?.trim() || email.split('@')[0] || 'NexaBank Customer';
-      const phone = regInput?.phone?.trim() || fbUser.phoneNumber || '+91 98200 00000';
-      const city = regInput?.city?.trim() || 'Mumbai, Maharashtra';
-      const accountType: AccountType = regInput?.accountType || 'Savings Advantage';
-      const role = isBootstrapAdmin ? 'admin' : 'customer';
-      const customerId = isBootstrapAdmin
-        ? `EMP-${Math.floor(100000 + Math.random() * 899999)}`
-        : `CIF-${Math.floor(8860000 + Math.random() * 90000)}`;
-
-      const accountId = `acc_${uid.slice(0, 10)}_${Date.now().toString(36)}`;
-      const accountNumber = generateAccountNumber([]);
-      const openingBalance = 25000;
-      const txId = generateTransactionId();
-      const ntfId = `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const audId = `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-      const batch = writeBatch(db);
-
-      if (isBootstrapAdmin) {
-        batch.set(doc(db, 'admins', uid), {
-          uid,
+        tx.set(primaryRef, {
+          id: DEFAULT_PRIMARY_USER_ID,
+          fullName,
           email,
-          grantedAt: serverTimestamp(),
+          phone,
+          address: 'Registered NexaBank Address',
+          city,
+          role: 'customer',
+          status: 'active',
+          twoFactorEnabled: true,
+          loginAlertsEnabled: true,
+          emailNotificationsEnabled: true,
+          customerId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
         });
-      }
 
-      batch.set(userRef, {
-        id: uid,
-        fullName,
-        email,
-        phone,
-        address: 'Registered NexaBank Address',
-        city,
-        role,
-        status: 'active',
-        twoFactorEnabled: true,
-        loginAlertsEnabled: true,
-        emailNotificationsEnabled: true,
-        customerId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
+        tx.set(doc(db, 'accounts', accountId), {
+          id: accountId,
+          userId: DEFAULT_PRIMARY_USER_ID,
+          accountNumber,
+          ifscCode: 'NEXA0001042',
+          branchName: 'NexaBank Digital Central Branch',
+          accountType,
+          balance: openingBalance,
+          dailyTransferLimit: 200000,
+          status: 'active',
+          openedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(doc(db, 'accountDirectory', accountNumber), {
+          accountNumber,
+          accountId,
+          userId: DEFAULT_PRIMARY_USER_ID,
+          ownerName: fullName,
+          ifscCode: 'NEXA0001042',
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(doc(db, 'transactions', txId), {
+          id: txId,
+          accountId,
+          userId: DEFAULT_PRIMARY_USER_ID,
+          senderUserId: DEFAULT_PRIMARY_USER_ID,
+          description: 'Opening Balance Credit',
+          counterpartyName: 'NexaBank Treasury',
+          counterpartyAccount: '409200000001',
+          counterpartyIfsc: 'NEXA0001042',
+          rail: 'DEPOSIT',
+          category: 'Cash Deposit',
+          type: 'credit',
+          amount: openingBalance,
+          balanceAfter: openingBalance,
+          status: 'completed',
+          remarks: 'Initial opening account credit',
+          flagged: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(doc(db, 'notifications', ntfId), {
+          id: ntfId,
+          userId: DEFAULT_PRIMARY_USER_ID,
+          senderUserId: DEFAULT_PRIMARY_USER_ID,
+          category: 'account_activity',
+          title: 'Welcome to NexaBank',
+          message: `Your ${accountType} (${maskAccountNumber(accountNumber)}) is active with ${formatINR(openingBalance)} opening balance.`,
+          read: false,
+          relatedTransactionId: txId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(doc(db, 'auditLogs', audId), {
+          id: audId,
+          actorId: DEFAULT_PRIMARY_USER_ID,
+          actorName: fullName,
+          actorRole: 'customer',
+          action: 'WORKSPACE_INITIALIZED',
+          target: accountNumber,
+          details: `Initialized primary workspace account ${maskAccountNumber(accountNumber)} with opening balance ${formatINR(openingBalance)}.`,
+          severity: 'info',
+          createdAt: serverTimestamp(),
+        });
+
+        const nowIso = new Date().toISOString();
+        return {
+          id: DEFAULT_PRIMARY_USER_ID,
+          fullName,
+          email,
+          phone,
+          address: 'Registered NexaBank Address',
+          city,
+          role: 'customer' as const,
+          status: 'active' as const,
+          createdAt: nowIso,
+          lastLoginAt: nowIso,
+          twoFactorEnabled: true,
+          loginAlertsEnabled: true,
+          emailNotificationsEnabled: true,
+          customerId,
+        };
       });
 
-      batch.set(doc(db, 'accounts', accountId), {
-        id: accountId,
-        userId: uid,
-        accountNumber,
-        ifscCode: 'NEXA0001042',
-        branchName: 'NexaBank Digital Central Branch',
-        accountType,
-        balance: openingBalance,
-        dailyTransferLimit: 200000,
-        status: 'active',
-        openedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      return provisioned;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${DEFAULT_PRIMARY_USER_ID}`);
+    }
+  }, []);
 
-      batch.set(doc(db, 'accountDirectory', accountNumber), {
-        accountNumber,
-        accountId,
-        userId: uid,
-        ownerName: fullName,
-        ifscCode: 'NEXA0001042',
-        status: 'active',
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(doc(db, 'transactions', txId), {
-        id: txId,
-        accountId,
-        userId: uid,
-        senderUserId: uid,
-        description: 'Opening Balance Credit',
-        counterpartyName: 'NexaBank Treasury',
-        counterpartyAccount: '409200000001',
-        counterpartyIfsc: 'NEXA0001042',
-        rail: 'DEPOSIT',
-        category: 'Cash Deposit',
-        type: 'credit',
-        amount: openingBalance,
-        balanceAfter: openingBalance,
-        status: 'completed',
-        remarks: 'Initial opening account credit',
-        flagged: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(doc(db, 'notifications', ntfId), {
-        id: ntfId,
-        userId: uid,
-        senderUserId: uid,
-        category: 'account_activity',
-        title: `Welcome to NexaBank, ${fullName.split(' ')[0]}`,
-        message: `Your ${accountType} (${maskAccountNumber(accountNumber)}) is active with ${formatINR(openingBalance)} opening balance.`,
-        read: false,
-        relatedTransactionId: txId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(doc(db, 'auditLogs', audId), {
-        id: audId,
-        actorId: uid,
-        actorName: fullName,
-        actorRole: role,
-        action: 'USER_REGISTERED',
-        target: accountNumber,
-        details: `Created account ${maskAccountNumber(accountNumber)} with opening balance ${formatINR(openingBalance)}.`,
-        severity: 'info',
-        createdAt: serverTimestamp(),
-      });
-
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-      }
-
-      explicitSignInRef.current = false;
-
-      const nowIso = new Date().toISOString();
-      return {
-        id: uid,
-        fullName,
-        email,
-        phone,
-        address: 'Registered NexaBank Address',
-        city,
-        role,
-        status: 'active',
-        createdAt: nowIso,
-        lastLoginAt: nowIso,
-        twoFactorEnabled: true,
-        loginAlertsEnabled: true,
-        emailNotificationsEnabled: true,
-        customerId,
-      };
-    },
-    []
-  );
-
-  // Subscribe to Firebase Auth state
+  // Load workspace directly from Firestore on mount (no login required)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (!fbUser) {
-        setCurrentUser(null);
-        setIsAdminClaimDoc(false);
-        setWorkspaceMode('customer');
-        setUsers([]);
-        setAccounts([]);
-        setRawTransactions([]);
-        setBeneficiaries([]);
-        setNotifications([]);
-        setAuditLogs([]);
-        setSupportTickets([]);
-        setSystemSettings(null);
-        seenNotifIdsRef.current.clear();
-        initialNotifSyncDoneRef.current = false;
-        setAuthLoading(false);
-        setAuthReady(true);
-        return;
-      }
-
-      setAuthLoading(true);
+    let active = true;
+    const bootstrap = async () => {
+      setLoading(true);
+      setWorkspaceError(null);
       try {
-        const regInput = pendingOnboardingRef.current;
-        pendingOnboardingRef.current = null;
-        const profile = await ensureUserProvisioned(fbUser, regInput);
+        const profile = await ensureWorkspaceUser();
+        if (!active) return;
         setCurrentUser(profile);
-        setWorkspaceMode(profile.role === 'admin' ? 'admin' : 'customer');
       } catch (error) {
-        console.error('Failed to initialize authenticated profile:', error);
-        setCurrentUser(null);
-        pushToast({
-          type: 'error',
-          sound: 'error',
-          title: 'Sign-in error',
-          description: formatPermissionOrGenericError(error, 'Could not load your banking profile.'),
-        });
+        if (!active) return;
+        console.error('Failed to load NexaBank workspace:', error);
+        setWorkspaceError(
+          formatPermissionOrGenericError(error, 'Could not connect to NexaBank cloud database.')
+        );
       } finally {
-        setAuthLoading(false);
-        setAuthReady(true);
+        if (active) setLoading(false);
       }
-    });
+    };
+    void bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [ensureWorkspaceUser]);
 
-    return unsubscribe;
-  }, [ensureUserProvisioned, pushToast]);
-
-  // Real-time Firestore subscriptions gated on authReady && firebaseUser && currentUser
+  // Real-time Firestore subscriptions for Customer Dashboard & Admin Console
   useEffect(() => {
-    if (!authReady || !firebaseUser || !currentUser) return;
+    if (loading || !currentUser) return;
 
     const uid = currentUser.id;
-    const isAdmin =
-      currentUser.role === 'admin' ||
-      isAdminClaimDoc ||
-      currentUser.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-
     const unsubscribers: Array<() => void> = [];
 
-    // 1. Live profile listener
+    // 1. Live active profile listener
     unsubscribers.push(
       onSnapshot(
         doc(db, 'users', uid),
         (snap) => {
           if (snap.exists()) {
-            const updated = mapUserDoc(snap.id, snap.data() as Record<string, unknown>);
-            setCurrentUser(updated);
+            setCurrentUser(mapUserDoc(snap.id, snap.data() as Record<string, unknown>));
           }
         },
         (err) => {
@@ -788,10 +672,10 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
-    // 3. Beneficiaries (always scoped to userId)
+    // 3. Beneficiaries for the active workspace profile
     unsubscribers.push(
       onSnapshot(
-        query(collection(db, 'beneficiaries'), where('userId', '==', uid), limit(50)),
+        query(collection(db, 'beneficiaries'), where('userId', '==', uid), limit(100)),
         (snap) => {
           setBeneficiaries(snap.docs.map((d) => mapBeneficiaryDoc(d.id, d.data() as Record<string, unknown>)));
         },
@@ -801,181 +685,108 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
-    if (isAdmin) {
-      // Bank-wide real-time listeners for verified administrators
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'users'), limit(100)),
-          (snap) => {
-            setUsers(snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>)));
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'users');
-          }
-        )
-      );
+    // 4. Bank-wide collections for transfers & Admin Console
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'users'), limit(150)),
+        (snap) => {
+          setUsers(snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>)));
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'users');
+        }
+      )
+    );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'accounts'), limit(150)),
-          (snap) => {
-            setAccounts(snap.docs.map((d) => mapAccountDoc(d.id, d.data() as Record<string, unknown>)));
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'accounts');
-          }
-        )
-      );
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'accounts'), limit(150)),
+        (snap) => {
+          setAccounts(snap.docs.map((d) => mapAccountDoc(d.id, d.data() as Record<string, unknown>)));
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'accounts');
+        }
+      )
+    );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'transactions'), limit(200)),
-          (snap) => {
-            setRawTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data() as Record<string, unknown>)));
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'transactions');
-          }
-        )
-      );
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'transactions'), limit(200)),
+        (snap) => {
+          setRawTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data() as Record<string, unknown>)));
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'transactions');
+        }
+      )
+    );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'notifications'), limit(150)),
-          (snap) => {
-            const list = snap.docs.map((d) => mapNotificationDoc(d.id, d.data() as Record<string, unknown>));
-            setNotifications(list);
-            if (!initialNotifSyncDoneRef.current) {
-              list.forEach((n) => seenNotifIdsRef.current.add(n.id));
-              initialNotifSyncDoneRef.current = true;
-            } else {
-              for (const n of list) {
-                if (!seenNotifIdsRef.current.has(n.id)) {
-                  seenNotifIdsRef.current.add(n.id);
-                  if (n.userId === uid && !n.read && n.senderUserId !== uid) {
-                    pushToast({
-                      type: n.category === 'transaction_failed' ? 'error' : 'info',
-                      sound: notificationSoundForCategory(n.category),
-                      title: n.title,
-                      description: n.message,
-                    });
-                  }
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'notifications'), limit(150)),
+        (snap) => {
+          const list = snap.docs.map((d) => mapNotificationDoc(d.id, d.data() as Record<string, unknown>));
+          setNotifications(list);
+          if (!initialNotifSyncDoneRef.current) {
+            list.forEach((n) => seenNotifIdsRef.current.add(n.id));
+            initialNotifSyncDoneRef.current = true;
+          } else {
+            for (const n of list) {
+              if (!seenNotifIdsRef.current.has(n.id)) {
+                seenNotifIdsRef.current.add(n.id);
+                if (n.userId === uid && !n.read && n.senderUserId !== uid) {
+                  pushToast({
+                    type: n.category === 'transaction_failed' ? 'error' : 'info',
+                    sound: notificationSoundForCategory(n.category),
+                    title: n.title,
+                    description: n.message,
+                  });
                 }
               }
             }
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'notifications');
           }
-        )
-      );
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'notifications');
+        }
+      )
+    );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'auditLogs'), limit(150)),
-          (snap) => {
-            const logs = snap.docs
-              .map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>))
-              .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-            setAuditLogs(logs);
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'auditLogs');
-          }
-        )
-      );
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'auditLogs'), limit(150)),
+        (snap) => {
+          const logs = snap.docs
+            .map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>))
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+          setAuditLogs(logs);
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'auditLogs');
+        }
+      )
+    );
 
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'supportTickets'), limit(100)),
-          (snap) => {
-            const tickets = snap.docs
-              .map((d) => mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
-              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-            setSupportTickets(tickets);
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'supportTickets');
-          }
-        )
-      );
-    } else {
-      // Customer-scoped real-time listeners
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'accounts'), where('userId', '==', uid), limit(25)),
-          (snap) => {
-            setAccounts(snap.docs.map((d) => mapAccountDoc(d.id, d.data() as Record<string, unknown>)));
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'accounts');
-          }
-        )
-      );
-
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'transactions'), where('userId', '==', uid), limit(150)),
-          (snap) => {
-            setRawTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data() as Record<string, unknown>)));
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'transactions');
-          }
-        )
-      );
-
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', uid), limit(100)),
-          (snap) => {
-            const list = snap.docs.map((d) => mapNotificationDoc(d.id, d.data() as Record<string, unknown>));
-            setNotifications(list);
-            if (!initialNotifSyncDoneRef.current) {
-              list.forEach((n) => seenNotifIdsRef.current.add(n.id));
-              initialNotifSyncDoneRef.current = true;
-            } else {
-              for (const n of list) {
-                if (!seenNotifIdsRef.current.has(n.id)) {
-                  seenNotifIdsRef.current.add(n.id);
-                  if (!n.read && n.senderUserId !== uid) {
-                    pushToast({
-                      type: n.category === 'transaction_failed' ? 'error' : 'info',
-                      sound: notificationSoundForCategory(n.category),
-                      title: n.title,
-                      description: n.message,
-                    });
-                  }
-                }
-              }
-            }
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'notifications');
-          }
-        )
-      );
-
-      unsubscribers.push(
-        onSnapshot(
-          query(collection(db, 'supportTickets'), where('userId', '==', uid), limit(50)),
-          (snap) => {
-            const tickets = snap.docs
-              .map((d) => mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
-              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-            setSupportTickets(tickets);
-          },
-          (err) => {
-            handleFirestoreError(err, OperationType.LIST, 'supportTickets');
-          }
-        )
-      );
-    }
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'supportTickets'), limit(100)),
+        (snap) => {
+          const tickets = snap.docs
+            .map((d) => mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          setSupportTickets(tickets);
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.LIST, 'supportTickets');
+        }
+      )
+    );
 
     return () => {
       for (const unsub of unsubscribers) unsub();
     };
-  }, [authReady, firebaseUser, currentUser?.id, currentUser?.role, isAdminClaimDoc, pushToast]);
+  }, [loading, currentUser?.id, pushToast]);
 
   const transactions = useMemo(() => {
     const resolved = resolveTransactionBalances(accounts, rawTransactions);
@@ -1029,71 +840,6 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [userNotifications]
   );
 
-  // --- AUTH ---
-  const loginWithGoogle = useCallback(async (): Promise<ActionResult<User>> => {
-    try {
-      explicitSignInRef.current = true;
-      const cred = await signInWithGoogle();
-      const profile = await ensureUserProvisioned(cred.user);
-      setCurrentUser(profile);
-      setWorkspaceMode(profile.role === 'admin' ? 'admin' : 'customer');
-      pushToast({
-        type: 'success',
-        sound: 'login',
-        title: `Welcome back, ${profile.fullName.split(' ')[0]}`,
-        description:
-          profile.role === 'admin'
-            ? 'Administrative Console connected to cloud database.'
-            : 'Internet banking session secured.',
-      });
-      return { ok: true, data: profile };
-    } catch (error) {
-      explicitSignInRef.current = false;
-      const message = formatPermissionOrGenericError(error, 'Google sign-in failed.');
-      return { ok: false, error: message };
-    }
-  }, [ensureUserProvisioned, pushToast]);
-
-  const registerWithGoogle = useCallback(
-    async (input: RegisterInput): Promise<ActionResult<User>> => {
-      if (!input.fullName.trim() || input.fullName.trim().length < 2) {
-        return { ok: false, error: 'Please enter your full legal name.' };
-      }
-      try {
-        pendingOnboardingRef.current = input;
-        explicitSignInRef.current = true;
-        const cred = await signInWithGoogle();
-        const profile = await ensureUserProvisioned(cred.user, input);
-        setCurrentUser(profile);
-        setWorkspaceMode(profile.role === 'admin' ? 'admin' : 'customer');
-        pushToast({
-          type: 'success',
-          sound: 'login',
-          title: 'Account ready',
-          description: `Authenticated as ${profile.fullName} with persistent cloud storage.`,
-        });
-        return { ok: true, data: profile };
-      } catch (error) {
-        pendingOnboardingRef.current = null;
-        explicitSignInRef.current = false;
-        const message = formatPermissionOrGenericError(error, 'Account creation failed.');
-        return { ok: false, error: message };
-      }
-    },
-    [ensureUserProvisioned, pushToast]
-  );
-
-  const logout = useCallback(async () => {
-    setSelectedReceiptTx(null);
-    await signOutFirebase();
-    pushToast({
-      type: 'info',
-      sound: 'logout',
-      title: 'Signed out',
-      description: 'Your NexaBank session has been closed.',
-    });
-  }, [pushToast]);
-
   // --- INTERNAL ACCOUNT ROUTING LOOKUP (PII-FREE) ---
   const lookupInternalAccount = useCallback(
     async (accountNumber: string): Promise<InternalAccountLookup | null> => {
@@ -1121,7 +867,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // --- ATOMIC TRANSFER ---
   const executeTransfer = useCallback(
     async (input: TransferInput): Promise<ActionResult<Transaction>> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       const opKey = input.idempotencyKey || `tx_${input.fromAccountId}_${input.recipientAccountNumber}_${input.amount}`;
       if (inFlightOpsRef.current.has(opKey)) {
         return { ok: false, error: 'This transfer is already being processed. Please wait.' };
@@ -1474,7 +1220,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // --- ATOMIC DEPOSIT ---
   const simulateDeposit = useCallback(
     async (accountId: string, amount: number, remarks: string): Promise<ActionResult<Transaction>> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
         return { ok: false, error: 'Enter a deposit between ₹1.00 and ₹10,00,000.00.' };
       }
@@ -1599,7 +1345,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // --- ATOMIC WITHDRAWAL ---
   const simulateWithdrawal = useCallback(
     async (accountId: string, amount: number, remarks: string): Promise<ActionResult<Transaction>> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (!Number.isFinite(amount) || amount <= 0) {
         return { ok: false, error: 'Enter a valid withdrawal amount greater than ₹0.00.' };
       }
@@ -1736,7 +1482,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ifscCode: string;
       bankName: string;
     }): Promise<ActionResult<Beneficiary>> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       const cleanedAcct = data.accountNumber.replace(/\D/g, '');
       const normalizedIfsc = data.ifscCode.trim().toUpperCase();
 
@@ -1880,7 +1626,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // --- PROFILE & SECURITY ---
   const updateProfile = useCallback(
     async (updates: { fullName: string; phone: string; address: string; city: string }): Promise<ActionResult> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (!updates.fullName.trim() || updates.fullName.trim().length < 2) {
         return { ok: false, error: 'Full name must be at least 2 characters.' };
       }
@@ -1947,7 +1693,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       accountIdForLimit?: string;
       newDailyLimit?: number;
     }): Promise<ActionResult> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (
         updates.newDailyLimit !== undefined &&
         (updates.newDailyLimit < 10000 || updates.newDailyLimit > 1000000)
@@ -2014,7 +1760,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const submitSupportTicket = useCallback(
     async (subject: string, category: string, message: string): Promise<ActionResult<SupportTicket>> => {
-      if (!currentUser) return { ok: false, error: 'Authentication required.' };
+      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (!subject.trim() || !message.trim()) {
         return { ok: false, error: 'Please provide both a subject and a detailed description.' };
       }
@@ -2697,8 +2443,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const value = useMemo<BankingContextValue>(
     () => ({
       store,
-      authReady,
-      authLoading,
+      loading,
+      workspaceError,
       currentUser,
       isAdminUser,
       workspaceMode,
@@ -2716,9 +2462,6 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       soundEnabled,
       setSoundEnabled,
-      loginWithGoogle,
-      registerWithGoogle,
-      logout,
       lookupInternalAccount,
       executeTransfer,
       simulateDeposit,
@@ -2744,8 +2487,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }),
     [
       store,
-      authReady,
-      authLoading,
+      loading,
+      workspaceError,
       currentUser,
       isAdminUser,
       workspaceMode,
@@ -2761,9 +2504,6 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       soundEnabled,
       setSoundEnabled,
-      loginWithGoogle,
-      registerWithGoogle,
-      logout,
       lookupInternalAccount,
       executeTransfer,
       simulateDeposit,

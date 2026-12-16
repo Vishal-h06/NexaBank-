@@ -1,21 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { AdminAccountsView } from './components/admin/AdminAccountsView';
-import { AdminActivityView } from './components/admin/AdminActivityView';
-import { AdminCustomersView } from './components/admin/AdminCustomersView';
-import { AdminNotificationsView } from './components/admin/AdminNotificationsView';
-import { AdminOverviewView } from './components/admin/AdminOverviewView';
-import { AdminStatisticsView } from './components/admin/AdminStatisticsView';
-import { AdminTransactionsView } from './components/admin/AdminTransactionsView';
-import { AuthScreen } from './components/auth/AuthScreen';
-import { AccountsView } from './components/customer/AccountsView';
-import { BeneficiariesView } from './components/customer/BeneficiariesView';
-import { NotificationsView } from './components/customer/NotificationsView';
-import { OverviewView } from './components/customer/OverviewView';
-import { SettingsView } from './components/customer/SettingsView';
-import { StatementsView } from './components/customer/StatementsView';
-import { SupportView } from './components/customer/SupportView';
-import { TransactionsView } from './components/customer/TransactionsView';
-import { TransferView } from './components/customer/TransferView';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { CashActionModal } from './components/shared/CashActionModal';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
@@ -24,6 +7,60 @@ import { ToastStack } from './components/shared/ToastStack';
 import { BankingProvider, useBanking } from './context/BankingContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminNavId, CustomerNavId, TransferPrefill } from './types/banking';
+
+const OverviewView = lazy(() =>
+  import('./components/customer/OverviewView').then((m) => ({ default: m.OverviewView }))
+);
+const AccountsView = lazy(() =>
+  import('./components/customer/AccountsView').then((m) => ({ default: m.AccountsView }))
+);
+const TransferView = lazy(() =>
+  import('./components/customer/TransferView').then((m) => ({ default: m.TransferView }))
+);
+const BeneficiariesView = lazy(() =>
+  import('./components/customer/BeneficiariesView').then((m) => ({ default: m.BeneficiariesView }))
+);
+const TransactionsView = lazy(() =>
+  import('./components/customer/TransactionsView').then((m) => ({ default: m.TransactionsView }))
+);
+const StatementsView = lazy(() =>
+  import('./components/customer/StatementsView').then((m) => ({ default: m.StatementsView }))
+);
+const NotificationsView = lazy(() =>
+  import('./components/customer/NotificationsView').then((m) => ({ default: m.NotificationsView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/customer/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SupportView = lazy(() =>
+  import('./components/customer/SupportView').then((m) => ({ default: m.SupportView }))
+);
+
+const AdminOverviewView = lazy(() =>
+  import('./components/admin/AdminOverviewView').then((m) => ({ default: m.AdminOverviewView }))
+);
+const AdminCustomersView = lazy(() =>
+  import('./components/admin/AdminCustomersView').then((m) => ({ default: m.AdminCustomersView }))
+);
+const AdminAccountsView = lazy(() =>
+  import('./components/admin/AdminAccountsView').then((m) => ({ default: m.AdminAccountsView }))
+);
+const AdminTransactionsView = lazy(() =>
+  import('./components/admin/AdminTransactionsView').then((m) => ({
+    default: m.AdminTransactionsView,
+  }))
+);
+const AdminStatisticsView = lazy(() =>
+  import('./components/admin/AdminStatisticsView').then((m) => ({ default: m.AdminStatisticsView }))
+);
+const AdminActivityView = lazy(() =>
+  import('./components/admin/AdminActivityView').then((m) => ({ default: m.AdminActivityView }))
+);
+const AdminNotificationsView = lazy(() =>
+  import('./components/admin/AdminNotificationsView').then((m) => ({
+    default: m.AdminNotificationsView,
+  }))
+);
 
 const PAGE_TITLES: Record<CustomerNavId | AdminNavId, string> = {
   overview: 'Account Overview',
@@ -44,10 +81,92 @@ const PAGE_TITLES: Record<CustomerNavId | AdminNavId, string> = {
   admin_notifications: 'Admin · Notification Management',
 };
 
+const CUSTOMER_ROUTE_PATHS: Record<CustomerNavId, string> = {
+  overview: '/',
+  accounts: '/accounts',
+  transfer: '/transfer',
+  beneficiaries: '/beneficiaries',
+  transactions: '/transactions',
+  statements: '/statements',
+  notifications: '/notifications',
+  settings: '/settings',
+  support: '/support',
+};
+
+const ADMIN_ROUTE_PATHS: Record<AdminNavId, string> = {
+  admin_overview: '/admin/overview',
+  admin_customers: '/admin/customers',
+  admin_accounts: '/admin/accounts',
+  admin_transactions: '/admin/transactions',
+  admin_statistics: '/admin/statistics',
+  admin_activity: '/admin/activity',
+  admin_notifications: '/admin/notifications',
+};
+
+const PATH_TO_CUSTOMER: Record<string, CustomerNavId> = {
+  '/': 'overview',
+  '/overview': 'overview',
+  '/accounts': 'accounts',
+  '/transfer': 'transfer',
+  '/beneficiaries': 'beneficiaries',
+  '/transactions': 'transactions',
+  '/statements': 'statements',
+  '/notifications': 'notifications',
+  '/settings': 'settings',
+  '/support': 'support',
+};
+
+const PATH_TO_ADMIN: Record<string, AdminNavId> = {
+  '/admin': 'admin_overview',
+  '/admin/overview': 'admin_overview',
+  '/admin/customers': 'admin_customers',
+  '/admin/accounts': 'admin_accounts',
+  '/admin/transactions': 'admin_transactions',
+  '/admin/statistics': 'admin_statistics',
+  '/admin/activity': 'admin_activity',
+  '/admin/notifications': 'admin_notifications',
+};
+
+function getBasePrefix(): string {
+  const base = import.meta.env.BASE_URL || '/';
+  if (!base.startsWith('/') || base === '/') return '';
+  return base.replace(/\/+$/, '');
+}
+
+function getRelativeRoutePath(): string {
+  const prefix = getBasePrefix();
+  let pathname = window.location.pathname || '/';
+  if (prefix && pathname.startsWith(prefix)) {
+    pathname = pathname.slice(prefix.length) || '/';
+  }
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return normalized.toLowerCase();
+}
+
+function buildRouteUrl(routePath: string): string {
+  const prefix = getBasePrefix();
+  if (routePath === '/' && prefix) return `${prefix}/`;
+  return `${prefix}${routePath}`;
+}
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-8 text-center space-y-2">
+    <div className="w-5 h-5 border-2 border-[var(--nb-primary)] border-t-transparent rounded-full animate-spin mx-auto" />
+    <p className="text-xs text-[var(--nb-muted)]">Loading workspace view...</p>
+  </div>
+);
+
 const NexaBankRouter: React.FC = () => {
-  const { authReady, authLoading, currentUser, isAdminUser, workspaceMode } = useBanking();
-  const [customerNav, setCustomerNav] = useState<CustomerNavId>('overview');
-  const [adminNav, setAdminNav] = useState<AdminNavId>('admin_overview');
+  const { loading, workspaceError, currentUser, isAdminUser, workspaceMode, setWorkspaceMode } =
+    useBanking();
+  const [customerNav, setCustomerNav] = useState<CustomerNavId>(() => {
+    const rel = getRelativeRoutePath();
+    return PATH_TO_CUSTOMER[rel] ?? 'overview';
+  });
+  const [adminNav, setAdminNav] = useState<AdminNavId>(() => {
+    const rel = getRelativeRoutePath();
+    return PATH_TO_ADMIN[rel] ?? 'admin_overview';
+  });
   const [transferPrefill, setTransferPrefill] = useState<TransferPrefill | null>(null);
   const [cashModal, setCashModal] = useState<{
     mode: 'deposit' | 'withdraw' | null;
@@ -56,34 +175,98 @@ const NexaBankRouter: React.FC = () => {
 
   const isAdmin = isAdminUser && workspaceMode === 'admin';
 
-  // Reset landing section whenever the authenticated user or workspace changes
-  useEffect(() => {
-    if (!currentUser) return;
-    if (isAdmin) {
-      setAdminNav('admin_overview');
-    } else {
-      setCustomerNav('overview');
+  const syncUrl = useCallback((routePath: string, replace = false) => {
+    const targetUrl = buildRouteUrl(routePath);
+    if (window.location.pathname !== targetUrl) {
+      if (replace) {
+        window.history.replaceState(null, '', targetUrl);
+      } else {
+        window.history.pushState(null, '', targetUrl);
+      }
     }
-  }, [currentUser?.id, isAdmin]);
+  }, []);
 
-  if (!authReady || authLoading) {
+  // Honor initial deep-linked URL paths (including /admin/*) on direct load
+  useEffect(() => {
+    const rel = getRelativeRoutePath();
+    if (isAdminUser && PATH_TO_ADMIN[rel]) {
+      setAdminNav(PATH_TO_ADMIN[rel]);
+      if (workspaceMode !== 'admin') setWorkspaceMode('admin');
+    } else if (PATH_TO_CUSTOMER[rel]) {
+      setCustomerNav(PATH_TO_CUSTOMER[rel]);
+      if (workspaceMode !== 'customer') setWorkspaceMode('customer');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep browser address bar aligned when workspaceMode or active nav changes
+  useEffect(() => {
+    const expectedPath = isAdmin
+      ? ADMIN_ROUTE_PATHS[adminNav]
+      : CUSTOMER_ROUTE_PATHS[customerNav];
+    const currentRel = getRelativeRoutePath();
+
+    // Keep both `/` and `/overview` valid for the main overview dashboard
+    if (!isAdmin && customerNav === 'overview' && (currentRel === '/' || currentRel === '/overview')) {
+      return;
+    }
+
+    if (currentRel !== expectedPath) {
+      const isUnknownPath = !PATH_TO_CUSTOMER[currentRel] && !PATH_TO_ADMIN[currentRel];
+      syncUrl(expectedPath, isUnknownPath);
+    }
+  }, [workspaceMode, isAdmin, adminNav, customerNav, syncUrl]);
+
+  // Handle browser Back / Forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const rel = getRelativeRoutePath();
+      if (isAdminUser && PATH_TO_ADMIN[rel]) {
+        if (workspaceMode !== 'admin') setWorkspaceMode('admin');
+        setAdminNav(PATH_TO_ADMIN[rel]);
+      } else if (PATH_TO_CUSTOMER[rel]) {
+        if (workspaceMode !== 'customer') setWorkspaceMode('customer');
+        setCustomerNav(PATH_TO_CUSTOMER[rel]);
+      } else if (isAdmin) {
+        setAdminNav('admin_overview');
+      } else {
+        setCustomerNav('overview');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isAdminUser, isAdmin, workspaceMode, setWorkspaceMode]);
+
+  if (loading) {
     return (
       <div className="min-h-screen bg-[var(--nb-bg)] flex items-center justify-center p-6">
         <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg px-8 py-6 text-center space-y-2 shadow-sm">
           <div className="w-6 h-6 border-2 border-[var(--nb-primary)] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-semibold text-[var(--nb-ink)]">Connecting to NexaBank</p>
-          <p className="text-xs text-[var(--nb-muted)]">Synchronizing your encrypted account ledger...</p>
+          <p className="text-xs text-[var(--nb-muted)]">Loading your cloud banking dashboard...</p>
         </div>
       </div>
     );
   }
 
-  if (!currentUser) {
+  if (workspaceError || !currentUser) {
     return (
-      <>
-        <AuthScreen />
+      <div className="min-h-screen bg-[var(--nb-bg)] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 text-center space-y-3 shadow-sm">
+          <p className="text-sm font-bold text-[var(--nb-ink)]">Unable to load NexaBank workspace</p>
+          <p className="text-xs text-[var(--nb-muted)] leading-relaxed">
+            {workspaceError || 'Database connection could not be established.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[var(--nb-primary)] hover:bg-[var(--nb-secondary)] rounded-md"
+          >
+            Retry Connection
+          </button>
+        </div>
         <ToastStack />
-      </>
+      </div>
     );
   }
 
@@ -91,9 +274,13 @@ const NexaBankRouter: React.FC = () => {
 
   const handleNavigate = (id: CustomerNavId | AdminNavId) => {
     if (isAdmin) {
-      setAdminNav(id as AdminNavId);
+      const next = id as AdminNavId;
+      setAdminNav(next);
+      syncUrl(ADMIN_ROUTE_PATHS[next]);
     } else {
-      setCustomerNav(id as CustomerNavId);
+      const next = id as CustomerNavId;
+      setCustomerNav(next);
+      syncUrl(CUSTOMER_ROUTE_PATHS[next]);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -101,6 +288,7 @@ const NexaBankRouter: React.FC = () => {
   const handleStartTransfer = (prefill?: TransferPrefill) => {
     if (prefill) setTransferPrefill(prefill);
     setCustomerNav('transfer');
+    syncUrl(CUSTOMER_ROUTE_PATHS.transfer);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -109,7 +297,7 @@ const NexaBankRouter: React.FC = () => {
       case 'overview':
         return (
           <OverviewView
-            onNavigate={setCustomerNav}
+            onNavigate={(nav) => handleNavigate(nav)}
             onStartTransfer={handleStartTransfer}
             onOpenCashModal={(mode, accountId) => setCashModal({ mode, accountId })}
           />
@@ -117,7 +305,7 @@ const NexaBankRouter: React.FC = () => {
       case 'accounts':
         return (
           <AccountsView
-            onNavigate={setCustomerNav}
+            onNavigate={(nav) => handleNavigate(nav)}
             onStartTransfer={() => handleStartTransfer()}
             onOpenCashModal={(mode, accountId) => setCashModal({ mode, accountId })}
           />
@@ -127,7 +315,7 @@ const NexaBankRouter: React.FC = () => {
           <TransferView
             prefill={transferPrefill}
             onClearPrefill={() => setTransferPrefill(null)}
-            onNavigate={setCustomerNav}
+            onNavigate={(nav) => handleNavigate(nav)}
           />
         );
       case 'beneficiaries':
@@ -150,7 +338,7 @@ const NexaBankRouter: React.FC = () => {
   const renderAdminPage = () => {
     switch (adminNav) {
       case 'admin_overview':
-        return <AdminOverviewView onNavigate={setAdminNav} />;
+        return <AdminOverviewView onNavigate={(nav) => handleNavigate(nav)} />;
       case 'admin_customers':
         return <AdminCustomersView />;
       case 'admin_accounts':
@@ -175,7 +363,9 @@ const NexaBankRouter: React.FC = () => {
         onNavigate={handleNavigate}
         pageTitle={PAGE_TITLES[activeNav]}
       >
-        {isAdmin ? renderAdminPage() : renderCustomerPage()}
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {isAdmin ? renderAdminPage() : renderCustomerPage()}
+        </Suspense>
       </AppShell>
 
       {!isAdmin && (

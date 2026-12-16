@@ -412,8 +412,8 @@ export const SettingsView: React.FC = () => {
               <h3 className="text-sm font-bold text-[var(--nb-ink)]">Identity & Cloud Synchronization</h3>
             </div>
             <p className="text-xs text-[var(--nb-muted)] leading-relaxed">
-              Your NexaBank portal is protected by verified Google Authentication (<span className="font-mono text-[var(--nb-ink)]">{currentUser.email}</span>).
-              All account balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}),
+              Your NexaBank workspace (<span className="font-mono text-[var(--nb-ink)]">{currentUser.email}</span>)
+              is connected directly to Firebase Firestore. All account balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}),
               beneficiaries, and transaction ledgers are stored permanently in the centralized cloud
               database and sync automatically across your devices.
             </p>

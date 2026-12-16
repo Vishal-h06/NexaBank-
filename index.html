@@ -65,12 +65,12 @@
                   'NexaBank build not deployed',
                   'This page is serving the raw source file (' +
                     src +
-                    ') instead of the built app. In GitHub, open Settings → Pages → Build and deployment → Source and select "GitHub Actions", then run the Deploy workflow.'
+                    ') instead of the built dist/ bundle. Run "npm install && npm run build" and deploy the built output.'
                 );
               } else {
                 showLoadError(
                   'NexaBank failed to load script',
-                  'Could not load "' + src + '". Verify the site base path and GitHub Actions deployment logs.'
+                  'Could not load "' + src + '". Verify your deployment build output, base path, and server SPA routing.'
                 );
               }
               return;

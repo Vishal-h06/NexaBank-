@@ -6,7 +6,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // --- Reusable Hardened Primitives ---
+    // --- Reusable Schema & Query Primitives ---
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -19,6 +19,10 @@ service cloud.firestore {
       return ifsc is string && ifsc.size() == 11 && ifsc.matches('^[A-Z]{4}0[A-Z0-9]{6}$');
     }
 
+    function isBoundedList(maxSize) {
+      return request.query.limit != null && request.query.limit <= maxSize;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -27,38 +31,7 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(uid) {
-      return isVerifiedUser() && request.auth.uid == uid;
-    }
-
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'surajamrocksat@gmail.com';
-    }
-
-    function isAdmin() {
-      return isVerifiedUser() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
-    }
-
     // --- Validation Blueprints ---
-    function isValidAdminRole(data) {
-      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
-        isValidId(data.uid) &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
-        data.grantedAt is timestamp;
-    }
-
     function isValidUserProfile(data) {
       return data.keys().hasAll([
           'id', 'fullName', 'email', 'phone', 'address', 'city',
@@ -262,173 +235,72 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // --- Collection Rules ---
+    // --- Collection Rules (Direct No-Auth Portal with Schema Validation) ---
     match /test/connection {
-      allow get: if true;
+      allow get: if request.time != null;
       allow list, write: if false;
     }
 
     match /admins/{uid} {
-      allow get: if isVerifiedUser() && isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminRole(incoming()) && incoming().uid == uid && incoming().grantedAt == request.time;
-      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+      allow read, write: if false;
     }
 
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isVerifiedUser() &&
-        isValidId(userId) &&
+      allow get: if isValidId(userId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().id == userId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        incoming().lastLoginAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            isOwner(userId) &&
-            incoming().role == 'customer' &&
-            incoming().status == 'active' &&
-            incoming().email == request.auth.token.email
-          )
-        );
-      allow update: if isVerifiedUser() &&
-        isValidId(userId) &&
+        incoming().lastLoginAt == request.time;
+      allow update: if isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().customerId == existing().customerId &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            isOwner(userId) &&
-            incoming().role == existing().role &&
-            incoming().status == existing().status &&
-            incoming().email == existing().email &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'address', 'city',
-              'twoFactorEnabled', 'loginAlertsEnabled', 'emailNotificationsEnabled',
-              'lastLoginAt', 'updatedAt'
-            ])
-          )
-        );
+        incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
     match /accounts/{accountId} {
-      allow get: if isVerifiedUser() && isValidId(accountId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() &&
-        isValidId(accountId) &&
+      allow get: if isValidId(accountId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(accountId) &&
         isValidBankAccount(incoming()) &&
         incoming().id == accountId &&
         incoming().openedAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            incoming().userId == request.auth.uid &&
-            incoming().status == 'active' &&
-            incoming().balance == 25000 &&
-            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
-          )
-        );
-      allow update: if isVerifiedUser() &&
-        isValidId(accountId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) &&
         isValidBankAccount(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().accountNumber == existing().accountNumber &&
         incoming().ifscCode == existing().ifscCode &&
         incoming().openedAt == existing().openedAt &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          // Action: Owner adjusts daily transfer limit
-          (
-            existing().userId == request.auth.uid &&
-            incoming().status == existing().status &&
-            incoming().balance == existing().balance &&
-            incoming().dailyTransferLimit <= 1000000 &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['dailyTransferLimit', 'updatedAt'])
-          ) ||
-          // Action: Owner active account deposit/withdrawal/transfer balance mutation
-          (
-            existing().userId == request.auth.uid &&
-            existing().status == 'active' &&
-            incoming().status == existing().status &&
-            incoming().dailyTransferLimit == existing().dailyTransferLimit &&
-            incoming().balance <= existing().balance + 1000000 &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt'])
-          ) ||
-          // Action: Atomic incoming peer-transfer credit backed by a matching credit transaction
-          (
-            existing().userId != request.auth.uid &&
-            existing().status == 'active' &&
-            incoming().status == existing().status &&
-            incoming().dailyTransferLimit == existing().dailyTransferLimit &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt', 'lastCreditTxId']) &&
-            incoming().balance > existing().balance &&
-            incoming().balance <= existing().balance + 1000000 &&
-            'lastCreditTxId' in incoming() &&
-            existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)) &&
-            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.accountId == accountId &&
-            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.type == 'credit' &&
-            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.senderUserId == request.auth.uid &&
-            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.amount == (incoming().balance - existing().balance)
-          )
-        );
+        incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
     match /accountDirectory/{accountNumber} {
-      allow get: if isVerifiedUser() && isValidAccountNumber(accountNumber);
-      allow list: if isAdmin();
-      allow create, update: if isVerifiedUser() &&
-        isValidAccountNumber(accountNumber) &&
+      allow get: if isValidAccountNumber(accountNumber);
+      allow list: if isBoundedList(200);
+      allow create, update: if isValidAccountNumber(accountNumber) &&
         isValidDirectoryEntry(incoming()) &&
         incoming().accountNumber == accountNumber &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            incoming().userId == request.auth.uid &&
-            existsAfter(/databases/$(database)/documents/accounts/$(incoming().accountId))
-          )
-        );
+        incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
     match /transactions/{txId} {
-      allow get: if isVerifiedUser() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() &&
-        isValidId(txId) &&
+      allow get: if isValidId(txId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(txId) &&
         isValidTransaction(incoming()) &&
         incoming().id == txId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        incoming().flagged == false &&
-        (
-          isAdmin() ||
-          (
-            incoming().senderUserId == request.auth.uid &&
-            existsAfter(/databases/$(database)/documents/accounts/$(incoming().accountId)) &&
-            (
-              incoming().userId == request.auth.uid ||
-              (
-                incoming().type == 'credit' &&
-                incoming().status == 'completed' &&
-                incoming().balanceAfter == -1
-              )
-            )
-          )
-        );
-      allow update: if isVerifiedUser() &&
-        isValidId(txId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) &&
         isValidTransaction(incoming()) &&
         incoming().id == existing().id &&
         incoming().accountId == existing().accountId &&
@@ -438,106 +310,65 @@ service cloud.firestore {
         incoming().type == existing().type &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly(['flagged', 'updatedAt']);
       allow delete: if false;
     }
 
     match /beneficiaries/{beneficiaryId} {
-      allow get: if isVerifiedUser() && isValidId(beneficiaryId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() &&
-        isValidId(beneficiaryId) &&
+      allow get: if isValidId(beneficiaryId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(beneficiaryId) &&
         isValidBeneficiary(incoming()) &&
         incoming().id == beneficiaryId &&
-        incoming().userId == request.auth.uid &&
         incoming().addedAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(beneficiaryId) &&
+      allow update: if isValidId(beneficiaryId) &&
         isValidBeneficiary(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().addedAt == existing().addedAt &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            existing().userId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'nickname', 'updatedAt'])
-          )
-        );
-      allow delete: if isVerifiedUser() && isValidId(beneficiaryId) && (existing().userId == request.auth.uid || isAdmin());
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(beneficiaryId);
     }
 
     match /notifications/{notificationId} {
-      allow get: if isVerifiedUser() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() &&
-        isValidId(notificationId) &&
+      allow get: if isValidId(notificationId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(notificationId) &&
         isValidNotification(incoming()) &&
         incoming().id == notificationId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            incoming().userId == request.auth.uid &&
-            incoming().senderUserId == request.auth.uid
-          ) ||
-          (
-            incoming().senderUserId == request.auth.uid &&
-            incoming().category == 'money_received' &&
-            incoming().read == false &&
-            'relatedTransactionId' in incoming() &&
-            existsAfter(/databases/$(database)/documents/transactions/$(incoming().relatedTransactionId))
-          )
-        );
-      allow update: if isVerifiedUser() &&
-        isValidId(notificationId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(notificationId) &&
         isValidNotification(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().senderUserId == existing().senderUserId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        (
-          isAdmin() ||
-          (
-            existing().userId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
-          )
-        );
-      allow delete: if isVerifiedUser() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(notificationId);
     }
 
     match /auditLogs/{auditId} {
-      allow get, list: if isAdmin();
-      allow create: if isVerifiedUser() &&
-        isValidId(auditId) &&
+      allow get: if isValidId(auditId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(auditId) &&
         isValidAuditLog(incoming()) &&
         incoming().id == auditId &&
-        incoming().createdAt == request.time &&
-        (
-          isAdmin() ||
-          (incoming().actorId == request.auth.uid && incoming().actorRole == 'customer')
-        );
+        incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 
     match /supportTickets/{ticketId} {
-      allow get: if isVerifiedUser() && isValidId(ticketId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isVerifiedUser() &&
-        isValidId(ticketId) &&
+      allow get: if isValidId(ticketId);
+      allow list: if isBoundedList(200);
+      allow create: if isValidId(ticketId) &&
         isValidSupportTicket(incoming()) &&
         incoming().id == ticketId &&
-        incoming().userId == request.auth.uid &&
         incoming().status == 'open' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isAdmin() &&
-        isValidId(ticketId) &&
+      allow update: if isValidId(ticketId) &&
         isValidSupportTicket(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
@@ -548,10 +379,9 @@ service cloud.firestore {
     }
 
     match /systemSettings/{settingId} {
-      allow get: if isVerifiedUser() && isValidId(settingId);
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() &&
-        isValidId(settingId) &&
+      allow get: if isValidId(settingId);
+      allow list: if isBoundedList(50);
+      allow create, update: if isValidId(settingId) &&
         isValidSystemSetting(incoming()) &&
         incoming().id == settingId &&
         incoming().updatedAt == request.time;

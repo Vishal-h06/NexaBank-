@@ -30,6 +30,8 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build production bundle
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
         run: |
           npm run build
           cp dist/index.html dist/404.html

@@ -10,7 +10,6 @@ import {
   Landmark,
   LayoutDashboard,
   ListOrdered,
-  LogOut,
   Megaphone,
   Menu,
   Moon,
@@ -78,7 +77,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     workspaceMode,
     setWorkspaceMode,
     systemSettings,
-    logout,
     store,
     userTransactions,
     userBeneficiaries,
@@ -235,19 +233,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         })}
       </nav>
 
-      {/* Bottom Logout & Cloud Note */}
-      <div className="p-3 border-t border-[var(--nb-border)] space-y-2 shrink-0">
+      {/* Bottom Cloud Note */}
+      <div className="p-3 border-t border-[var(--nb-border)] shrink-0">
         <div className="px-3 py-2 bg-[var(--nb-surface-subtle)] rounded-md text-[11px] text-[var(--nb-muted)] leading-snug">
           Cloud ledger · Real-time sync
         </div>
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="w-full flex items-center gap-3 px-3 py-2.5 text-[13.5px] font-medium text-[var(--nb-muted)] hover:text-[var(--nb-error)] hover:bg-[var(--nb-error)]/5 rounded-md transition-colors whitespace-nowrap"
-        >
-          <LogOut className="w-4 h-4 shrink-0" />
-          <span>Logout</span>
-        </button>
       </div>
     </div>
   );
@@ -568,17 +558,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                         <VolumeX className="w-3.5 h-3.5 text-[var(--nb-muted)]" />
                       )}
                       <span>{soundEnabled ? 'Mute Notification Sound' : 'Enable Notification Sound'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        void logout();
-                      }}
-                      className="w-full px-3.5 py-2 text-xs text-left text-[var(--nb-error)] hover:bg-[var(--nb-error)]/10 flex items-center gap-2"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out</span>
                     </button>
                   </div>
                 )}
