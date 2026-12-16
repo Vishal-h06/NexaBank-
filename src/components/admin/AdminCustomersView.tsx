@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Search, X } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { AccountType } from '../../types/banking';
-import { formatDateOnly, formatINR } from '../../utils/formatters';
+import {
+  formatDateOnly,
+  formatINR,
+  maskAccountNumber,
+  maskAadhaarLast4,
+  maskPAN,
+} from '../../utils/formatters';
 import { Avatar } from '../shared/Avatar';
 import { StatusText } from '../shared/StatusText';
 
@@ -11,11 +17,20 @@ export const AdminCustomersView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [showCreate, setShowCreate] = useState(false);
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('+91 ');
+  const [address, setAddress] = useState('');
   const [city, setCity] = useState('Mumbai, Maharashtra');
+  const [panNumber, setPanNumber] = useState('');
+  const [aadhaarLast4, setAadhaarLast4] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [occupation, setOccupation] = useState('');
+  const [nomineeName, setNomineeName] = useState('');
+  const [nomineeRelation, setNomineeRelation] = useState('Spouse');
+  const [accountTier, setAccountTier] = useState<'Classic' | 'Preferred' | 'Imperia'>('Preferred');
   const [accountType, setAccountType] = useState<AccountType>('Savings Advantage');
   const [openingBalance, setOpeningBalance] = useState('50000');
   const [submitting, setSubmitting] = useState(false);
@@ -32,7 +47,9 @@ export const AdminCustomersView: React.FC = () => {
           u.fullName.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
           u.customerId.toLowerCase().includes(q) ||
-          u.city.toLowerCase().includes(q)
+          u.city.toLowerCase().includes(q) ||
+          u.phone.toLowerCase().includes(q) ||
+          (u.panNumber ?? '').toLowerCase().includes(q)
         );
       });
   }, [store.users, search, statusFilter]);
@@ -47,7 +64,15 @@ export const AdminCustomersView: React.FC = () => {
         fullName,
         email,
         phone,
+        address,
         city,
+        panNumber,
+        aadhaarLast4,
+        dateOfBirth,
+        occupation,
+        nomineeName,
+        nomineeRelation,
+        accountTier,
         accountType,
         openingBalance: parseFloat(openingBalance) || 0,
       });
@@ -58,6 +83,13 @@ export const AdminCustomersView: React.FC = () => {
       setFullName('');
       setEmail('');
       setPhone('+91 ');
+      setAddress('');
+      setPanNumber('');
+      setAadhaarLast4('');
+      setDateOfBirth('');
+      setOccupation('');
+      setNomineeName('');
+      setNomineeRelation('Spouse');
       setOpeningBalance('50000');
       setShowCreate(false);
     } finally {
@@ -160,6 +192,78 @@ export const AdminCustomersView: React.FC = () => {
                 className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[var(--nb-border)] rounded-md"
               />
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Residential Address</label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="e.g., 14 MG Road, Indiranagar"
+                className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">PAN Number</label>
+              <input
+                type="text"
+                maxLength={10}
+                value={panNumber}
+                onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                placeholder="e.g., CFKPK2947M"
+                className="w-full px-3 py-2 text-sm font-mono uppercase border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Aadhaar Last 4 Digits</label>
+              <input
+                type="text"
+                maxLength={4}
+                value={aadhaarLast4}
+                onChange={(e) => setAadhaarLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="e.g., 5521"
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Date of Birth</label>
+              <input
+                type="date"
+                value={dateOfBirth}
+                onChange={(e) => setDateOfBirth(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Occupation</label>
+              <input
+                type="text"
+                value={occupation}
+                onChange={(e) => setOccupation(e.target.value)}
+                placeholder="e.g., Chartered Accountant"
+                className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Nominee Name &amp; Tier</label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={nomineeName}
+                  onChange={(e) => setNomineeName(e.target.value)}
+                  placeholder="Nominee name"
+                  className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
+                />
+                <select
+                  value={accountTier}
+                  onChange={(e) => setAccountTier(e.target.value as 'Classic' | 'Preferred' | 'Imperia')}
+                  className="w-full px-2.5 py-2 text-sm bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-md"
+                >
+                  <option value="Classic">Classic</option>
+                  <option value="Preferred">Preferred</option>
+                  <option value="Imperia">Imperia</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           {error && <p className="text-xs text-[var(--nb-error)]">{error}</p>}
@@ -231,47 +335,117 @@ export const AdminCustomersView: React.FC = () => {
               {customers.map((user) => {
                 const accs = store.accounts.filter((a) => a.userId === user.id);
                 const totalBal = accs.reduce((s, a) => s + a.balance, 0);
+                const isExpanded = expandedUserId === user.id;
                 return (
-                  <tr key={user.id} className="hover:bg-[var(--nb-surface-hover)]">
-                    <td className="py-3.5 pl-6 pr-3">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={user.fullName} src={user.avatarUrl} size="sm" />
-                        <div>
-                          <p className="font-semibold text-[var(--nb-ink)]">{user.fullName}</p>
-                          <p className="text-[11px] text-[var(--nb-muted)]">{user.email}</p>
+                  <React.Fragment key={user.id}>
+                    <tr className="hover:bg-[var(--nb-surface-hover)]">
+                      <td className="py-3.5 pl-6 pr-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar name={user.fullName} src={user.avatarUrl} size="sm" />
+                          <div>
+                            <p className="font-semibold text-[var(--nb-ink)]">{user.fullName}</p>
+                            <p className="text-[11px] text-[var(--nb-muted)]">
+                              {user.email}
+                              {user.phone ? ` · ${user.phone}` : ''}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3 font-mono text-[var(--nb-link)] whitespace-nowrap">
-                      {user.customerId}
-                    </td>
-                    <td className="py-3.5 px-3 text-[var(--nb-muted)] whitespace-nowrap">{user.city}</td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[var(--nb-ink)]">
-                      {accs.length}
-                    </td>
-                    <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-[var(--nb-ink)] whitespace-nowrap">
-                      {formatINR(totalBal)}
-                    </td>
-                    <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--nb-muted)] whitespace-nowrap">
-                      {formatDateOnly(user.lastLoginAt)}
-                    </td>
-                    <td className="py-3.5 px-3">
-                      <StatusText status={user.status} />
-                    </td>
-                    <td className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => void adminToggleUserStatus(user.id)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors ${
-                          user.status === 'active'
-                            ? 'text-[var(--nb-error)] border-[var(--nb-error)]/35 hover:bg-[var(--nb-error)]/5'
-                            : 'text-[var(--nb-success)] border-[var(--nb-success)]/35 hover:bg-[var(--nb-success)]/5'
-                        }`}
-                      >
-                        {user.status === 'active' ? 'Suspend' : 'Reactivate'}
-                      </button>
-                    </td>
-                  </tr>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <p className="font-mono text-[var(--nb-link)]">{user.customerId}</p>
+                        <p className="text-[11px] text-[var(--nb-muted)]">
+                          {user.accountTier ?? 'Preferred'} · {user.kycStatus === 'pending' ? 'KYC Pending' : 'KYC Verified'}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-3 text-[var(--nb-muted)] whitespace-nowrap">{user.city}</td>
+                      <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[var(--nb-ink)]">
+                        {accs.length}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-[var(--nb-ink)] whitespace-nowrap">
+                        {formatINR(totalBal)}
+                      </td>
+                      <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--nb-muted)] whitespace-nowrap">
+                        {formatDateOnly(user.lastLoginAt)}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <StatusText status={user.status} />
+                      </td>
+                      <td className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedUserId(isExpanded ? null : user.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--nb-ink)] border border-[var(--nb-border)] hover:bg-[var(--nb-surface-subtle)] rounded transition-colors"
+                          >
+                            <span>Details</span>
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void adminToggleUserStatus(user.id)}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded border transition-colors ${
+                              user.status === 'active'
+                                ? 'text-[var(--nb-error)] border-[var(--nb-error)]/35 hover:bg-[var(--nb-error)]/5'
+                                : 'text-[var(--nb-success)] border-[var(--nb-success)]/35 hover:bg-[var(--nb-success)]/5'
+                            }`}
+                          >
+                            {user.status === 'active' ? 'Suspend' : 'Reactivate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="bg-[var(--nb-surface-subtle)]">
+                        <td colSpan={8} className="px-6 py-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                            <div>
+                              <p className="text-[var(--nb-muted)]">Residential Address</p>
+                              <p className="font-medium text-[var(--nb-ink)] mt-0.5">
+                                {user.address || 'Not Provided'}
+                              </p>
+                              <p className="text-[var(--nb-muted)]">{user.city}</p>
+                            </div>
+                            <div>
+                              <p className="text-[var(--nb-muted)]">KYC Identifiers</p>
+                              <p className="font-mono text-[var(--nb-ink)] mt-0.5">
+                                PAN: {maskPAN(user.panNumber)}
+                              </p>
+                              <p className="font-mono text-[var(--nb-muted)] mt-0.5">
+                                Aadhaar: {maskAadhaarLast4(user.aadhaarLast4)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[var(--nb-muted)]">Personal &amp; Nominee</p>
+                              <p className="text-[var(--nb-ink)] mt-0.5">
+                                {user.occupation || 'Salaried / Self-Employed'}
+                                {user.dateOfBirth ? ` · DOB ${user.dateOfBirth}` : ''}
+                              </p>
+                              <p className="text-[var(--nb-muted)] mt-0.5">
+                                Nominee:{' '}
+                                {user.nomineeName
+                                  ? `${user.nomineeName}${user.nomineeRelation ? ` (${user.nomineeRelation})` : ''}`
+                                  : 'Not Registered'}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[var(--nb-muted)]">Linked Bank Accounts</p>
+                              {accs.length === 0 ? (
+                                <p className="text-[var(--nb-muted)] mt-0.5">No active accounts</p>
+                              ) : (
+                                <div className="space-y-1 mt-0.5">
+                                  {accs.map((acc) => (
+                                    <p key={acc.id} className="font-mono text-[11px] text-[var(--nb-ink)]">
+                                      {acc.accountType} · {maskAccountNumber(acc.accountNumber, true)} ({acc.ifscCode})
+                                    </p>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </tbody>

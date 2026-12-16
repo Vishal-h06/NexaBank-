@@ -7,6 +7,7 @@ import {
   formatDateTime,
   formatINR,
   maskAccountNumber,
+  maskPAN,
 } from '../../utils/formatters';
 import { NexaLogo } from '../shared/NexaLogo';
 import { NEXABANK_INSTITUTION } from '../../utils/indianBanks';
@@ -223,11 +224,20 @@ export const StatementsView: React.FC = () => {
           <div>
             <p className="text-[var(--nb-muted)]">Account Holder</p>
             <p className="font-semibold text-[var(--nb-ink)] mt-0.5">{currentUser.fullName}</p>
+            {currentUser.address && (
+              <p className="text-[var(--nb-muted)]">{currentUser.address}</p>
+            )}
             <p className="text-[var(--nb-muted)]">{currentUser.city}</p>
+            {currentUser.phone && (
+              <p className="font-mono text-[11px] text-[var(--nb-muted)] mt-0.5">{currentUser.phone}</p>
+            )}
           </div>
           <div>
-            <p className="text-[var(--nb-muted)]">Customer ID</p>
+            <p className="text-[var(--nb-muted)]">Customer ID &amp; PAN</p>
             <p className="font-mono font-semibold text-[var(--nb-ink)] mt-0.5">{currentUser.customerId}</p>
+            <p className="font-mono text-[11px] text-[var(--nb-muted)] mt-0.5">
+              PAN: {maskPAN(currentUser.panNumber)}
+            </p>
           </div>
           <div>
             <p className="text-[var(--nb-muted)]">Account Number</p>
@@ -236,8 +246,14 @@ export const StatementsView: React.FC = () => {
             </p>
           </div>
           <div>
-            <p className="text-[var(--nb-muted)]">Account Type</p>
+            <p className="text-[var(--nb-muted)]">Account Type &amp; Nominee</p>
             <p className="font-semibold text-[var(--nb-ink)] mt-0.5">{selectedAccount.accountType}</p>
+            <p className="text-[11px] text-[var(--nb-muted)] mt-0.5">
+              Nominee:{' '}
+              {currentUser.nomineeName
+                ? `${currentUser.nomineeName}${currentUser.nomineeRelation ? ` (${currentUser.nomineeRelation})` : ''}`
+                : 'Not Registered'}
+            </p>
           </div>
         </div>
 

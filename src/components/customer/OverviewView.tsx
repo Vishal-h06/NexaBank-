@@ -18,6 +18,7 @@ import {
   formatINR,
   getGreeting,
   maskAccountNumber,
+  maskPAN,
 } from '../../utils/formatters';
 import { MonthlyActivityChart } from '../shared/MonthlyActivityChart';
 import { StatusText } from '../shared/StatusText';
@@ -103,6 +104,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </h2>
           <p className="text-xs text-[var(--nb-muted)] mt-1">
             Customer ID <span className="font-mono text-[var(--nb-ink)]">{currentUser.customerId}</span>
+            {currentUser.accountTier && (
+              <>
+                <span className="mx-2" aria-hidden="true">·</span>
+                <span className="font-semibold text-[var(--nb-brand-text)]">{currentUser.accountTier}</span>
+              </>
+            )}
             <span className="mx-2" aria-hidden="true">·</span>
             Branch <span className="text-[var(--nb-ink)]">{activeAccount.branchName}</span>
             <span className="mx-2" aria-hidden="true">·</span>
@@ -339,6 +346,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <dt className="text-[var(--nb-muted)]">MICR &amp; Clearing</dt>
                 <dd className="font-mono text-[var(--nb-ink)] text-right">
                   400240002 · RBI / NPCI
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[var(--nb-muted)]">PAN &amp; KYC Status</dt>
+                <dd className="font-mono text-[var(--nb-ink)] text-right">
+                  {maskPAN(currentUser.panNumber)} ·{' '}
+                  <span className="text-[var(--nb-success)] font-sans font-semibold">
+                    {currentUser.kycStatus === 'pending' ? 'Pending' : 'Verified'}
+                  </span>
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[var(--nb-muted)]">Registered Nominee</dt>
+                <dd className="text-[var(--nb-ink)] font-medium text-right truncate max-w-[180px]">
+                  {currentUser.nomineeName
+                    ? `${currentUser.nomineeName}${currentUser.nomineeRelation ? ` (${currentUser.nomineeRelation})` : ''}`
+                    : 'Not Registered'}
                 </dd>
               </div>
             </dl>

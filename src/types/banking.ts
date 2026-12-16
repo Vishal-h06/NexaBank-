@@ -43,6 +43,14 @@ export interface User {
   loginAlertsEnabled: boolean;
   emailNotificationsEnabled: boolean;
   customerId: string;
+  panNumber?: string;
+  aadhaarLast4?: string;
+  dateOfBirth?: string;
+  occupation?: string;
+  nomineeName?: string;
+  nomineeRelation?: string;
+  kycStatus?: 'verified' | 'pending';
+  accountTier?: 'Classic' | 'Preferred' | 'Imperia';
 }
 
 export interface BankAccount {

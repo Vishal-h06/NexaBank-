@@ -42,6 +42,7 @@ import {
   generateTransactionId,
   maskAccountNumber,
   validateIFSC,
+  validatePAN,
 } from '../utils/formatters';
 import {
   isNotificationSoundEnabled,
@@ -123,7 +124,18 @@ interface BankingContextValue {
   deleteNotification: (notificationId: string) => Promise<void>;
 
   // Profile & Settings
-  updateProfile: (updates: { fullName: string; phone: string; address: string; city: string }) => Promise<ActionResult>;
+  updateProfile: (updates: {
+    fullName: string;
+    phone: string;
+    address: string;
+    city: string;
+    panNumber?: string;
+    aadhaarLast4?: string;
+    dateOfBirth?: string;
+    occupation?: string;
+    nomineeName?: string;
+    nomineeRelation?: string;
+  }) => Promise<ActionResult>;
   updateSecuritySettings: (updates: {
     twoFactorEnabled?: boolean;
     loginAlertsEnabled?: boolean;
@@ -139,7 +151,15 @@ interface BankingContextValue {
     fullName: string;
     email: string;
     phone: string;
+    address?: string;
     city: string;
+    panNumber?: string;
+    aadhaarLast4?: string;
+    dateOfBirth?: string;
+    occupation?: string;
+    nomineeName?: string;
+    nomineeRelation?: string;
+    accountTier?: 'Classic' | 'Preferred' | 'Imperia';
     accountType: AccountType;
     openingBalance: number;
   }) => Promise<ActionResult<User>>;
@@ -206,6 +226,17 @@ function mapUserDoc(id: string, data: Record<string, unknown>): User {
     loginAlertsEnabled: Boolean(data.loginAlertsEnabled ?? true),
     emailNotificationsEnabled: Boolean(data.emailNotificationsEnabled ?? true),
     customerId: String(data.customerId ?? `CIF-${id.slice(0, 7).toUpperCase()}`),
+    panNumber: typeof data.panNumber === 'string' ? data.panNumber : undefined,
+    aadhaarLast4: typeof data.aadhaarLast4 === 'string' ? data.aadhaarLast4 : undefined,
+    dateOfBirth: typeof data.dateOfBirth === 'string' ? data.dateOfBirth : undefined,
+    occupation: typeof data.occupation === 'string' ? data.occupation : undefined,
+    nomineeName: typeof data.nomineeName === 'string' ? data.nomineeName : undefined,
+    nomineeRelation: typeof data.nomineeRelation === 'string' ? data.nomineeRelation : undefined,
+    kycStatus: data.kycStatus === 'pending' ? 'pending' : data.kycStatus === 'verified' ? 'verified' : undefined,
+    accountTier:
+      data.accountTier === 'Classic' || data.accountTier === 'Preferred' || data.accountTier === 'Imperia'
+        ? data.accountTier
+        : undefined,
   };
 }
 
@@ -451,45 +482,74 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (primarySnap.exists()) {
       const existingData = primarySnap.data() as Record<string, unknown>;
       const mapped = mapUserDoc(primarySnap.id, existingData);
-      if (
+      const isPlaceholderProfile =
         mapped.fullName === 'NexaBank Member' &&
-        mapped.address === 'Registered NexaBank Address'
-      ) {
+        mapped.address === 'Registered NexaBank Address';
+      const missingKycFields =
+        !mapped.panNumber || !mapped.aadhaarLast4 || !mapped.nomineeName || !mapped.occupation;
+
+      if (isPlaceholderProfile || missingKycFields) {
         try {
           const enrichedBatch = writeBatch(db);
-          enrichedBatch.update(primaryRef, {
-            fullName: 'Aarav Deshmukh',
-            email: 'aarav.deshmukh@nexabank.in',
-            phone: '+91 98204 71290',
-            address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
-            city: 'Mumbai, Maharashtra 400025',
+          const profilePatch: Record<string, unknown> = {
             updatedAt: serverTimestamp(),
-          });
-          const primaryAccSnap = await getDoc(doc(db, 'accounts', 'acc_nexabank_primary'));
-          if (primaryAccSnap.exists()) {
-            const accData = primaryAccSnap.data() as Record<string, unknown>;
-            if (accData.branchName === 'NexaBank Digital Central Branch') {
-              enrichedBatch.update(doc(db, 'accounts', 'acc_nexabank_primary'), {
-                branchName: 'Nariman Point Flagship Branch, Mumbai',
-                updatedAt: serverTimestamp(),
-              });
-            }
-            const acctNum = String(accData.accountNumber ?? '');
-            if (acctNum) {
-              enrichedBatch.update(doc(db, 'accountDirectory', acctNum), {
-                ownerName: 'Aarav Deshmukh',
-                updatedAt: serverTimestamp(),
-              });
+          };
+          if (isPlaceholderProfile) {
+            profilePatch.fullName = 'Aarav Deshmukh';
+            profilePatch.email = 'aarav.deshmukh@nexabank.in';
+            profilePatch.phone = '+91 98204 71290';
+            profilePatch.address = 'Flat 1402, Sea Breeze Towers, Prabhadevi';
+            profilePatch.city = 'Mumbai, Maharashtra 400025';
+          }
+          if (!mapped.panNumber) profilePatch.panNumber = 'ABCPD4829F';
+          if (!mapped.aadhaarLast4) profilePatch.aadhaarLast4 = '7842';
+          if (!mapped.dateOfBirth) profilePatch.dateOfBirth = '1994-08-19';
+          if (!mapped.occupation) profilePatch.occupation = 'Senior Product Architect';
+          if (!mapped.nomineeName) profilePatch.nomineeName = 'Meera Deshmukh';
+          if (!mapped.nomineeRelation) profilePatch.nomineeRelation = 'Spouse';
+          if (!mapped.kycStatus) profilePatch.kycStatus = 'verified';
+          if (!mapped.accountTier) profilePatch.accountTier = 'Imperia';
+
+          enrichedBatch.update(primaryRef, profilePatch);
+          if (isPlaceholderProfile) {
+            const primaryAccSnap = await getDoc(doc(db, 'accounts', 'acc_nexabank_primary'));
+            if (primaryAccSnap.exists()) {
+              const accData = primaryAccSnap.data() as Record<string, unknown>;
+              if (accData.branchName === 'NexaBank Digital Central Branch') {
+                enrichedBatch.update(doc(db, 'accounts', 'acc_nexabank_primary'), {
+                  branchName: 'Nariman Point Flagship Branch, Mumbai',
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              const acctNum = String(accData.accountNumber ?? '');
+              if (acctNum) {
+                enrichedBatch.update(doc(db, 'accountDirectory', acctNum), {
+                  ownerName: 'Aarav Deshmukh',
+                  updatedAt: serverTimestamp(),
+                });
+              }
             }
           }
           await enrichedBatch.commit();
           return {
             ...mapped,
-            fullName: 'Aarav Deshmukh',
-            email: 'aarav.deshmukh@nexabank.in',
-            phone: '+91 98204 71290',
-            address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
-            city: 'Mumbai, Maharashtra 400025',
+            ...(isPlaceholderProfile
+              ? {
+                  fullName: 'Aarav Deshmukh',
+                  email: 'aarav.deshmukh@nexabank.in',
+                  phone: '+91 98204 71290',
+                  address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
+                  city: 'Mumbai, Maharashtra 400025',
+                }
+              : {}),
+            panNumber: mapped.panNumber ?? 'ABCPD4829F',
+            aadhaarLast4: mapped.aadhaarLast4 ?? '7842',
+            dateOfBirth: mapped.dateOfBirth ?? '1994-08-19',
+            occupation: mapped.occupation ?? 'Senior Product Architect',
+            nomineeName: mapped.nomineeName ?? 'Meera Deshmukh',
+            nomineeRelation: mapped.nomineeRelation ?? 'Spouse',
+            kycStatus: mapped.kycStatus ?? 'verified',
+            accountTier: mapped.accountTier ?? 'Imperia',
           };
         } catch {
           return mapped;
@@ -519,6 +579,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const city = 'Mumbai, Maharashtra 400025';
     const accountType: AccountType = 'Savings Advantage';
     const customerId = 'CIF-8860001';
+    const panNumber = 'ABCPD4829F';
+    const aadhaarLast4 = '7842';
+    const dateOfBirth = '1994-08-19';
+    const occupation = 'Senior Product Architect';
+    const nomineeName = 'Meera Deshmukh';
+    const nomineeRelation = 'Spouse';
     const accountId = 'acc_nexabank_primary';
     const accountNumber = generateAccountNumber([]);
     const openingBalance = 25000;
@@ -546,6 +612,14 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           loginAlertsEnabled: true,
           emailNotificationsEnabled: true,
           customerId,
+          panNumber,
+          aadhaarLast4,
+          dateOfBirth,
+          occupation,
+          nomineeName,
+          nomineeRelation,
+          kycStatus: 'verified',
+          accountTier: 'Imperia',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           lastLoginAt: serverTimestamp(),
@@ -637,12 +711,163 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
           loginAlertsEnabled: true,
           emailNotificationsEnabled: true,
           customerId,
+          panNumber,
+          aadhaarLast4,
+          dateOfBirth,
+          occupation,
+          nomineeName,
+          nomineeRelation,
+          kycStatus: 'verified' as const,
+          accountTier: 'Imperia' as const,
         };
       });
 
       return provisioned;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${DEFAULT_PRIMARY_USER_ID}`);
+    }
+  }, []);
+
+  const ensureIndianCustomerDirectory = useCallback(async (primaryUserId: string) => {
+    try {
+      const sentinelSnap = await getDoc(doc(db, 'users', 'usr_priya_nair'));
+      if (sentinelSnap.exists()) return;
+
+      const seedCustomers = [
+        {
+          userId: 'usr_priya_nair',
+          accountId: 'acc_priya_nair',
+          accountNumber: '409238194502',
+          fullName: 'Priya Nair',
+          email: 'priya.nair@nexabank.in',
+          phone: '+91 98451 62038',
+          address: '42, 12th Main Road, HAL 2nd Stage, Indiranagar',
+          city: 'Bengaluru, Karnataka 560038',
+          customerId: 'CIF-8860102',
+          panNumber: 'BDFPN6193K',
+          aadhaarLast4: '3109',
+          dateOfBirth: '1991-03-14',
+          occupation: 'Principal UX Lead',
+          nomineeName: 'Vikram Nair',
+          nomineeRelation: 'Spouse',
+          accountTier: 'Imperia' as const,
+          accountType: 'Salary Account' as AccountType,
+          branchName: 'Indiranagar Branch, Bengaluru',
+          balance: 142500,
+        },
+        {
+          userId: 'usr_rohan_kulkarni',
+          accountId: 'acc_rohan_kulkarni',
+          accountNumber: '409274108831',
+          fullName: 'Rohan Kulkarni',
+          email: 'rohan.kulkarni@nexabank.in',
+          phone: '+91 97650 38412',
+          address: '18 Lane 6, Koregaon Park',
+          city: 'Pune, Maharashtra 411001',
+          customerId: 'CIF-8860103',
+          panNumber: 'CFKPK2947M',
+          aadhaarLast4: '5521',
+          dateOfBirth: '1989-11-27',
+          occupation: 'Chartered Accountant',
+          nomineeName: 'Sneha Kulkarni',
+          nomineeRelation: 'Mother',
+          accountTier: 'Preferred' as const,
+          accountType: 'Savings Advantage' as AccountType,
+          branchName: 'Koregaon Park Branch, Pune',
+          balance: 86400,
+        },
+        {
+          userId: 'usr_ananya_iyer',
+          accountId: 'acc_ananya_iyer',
+          accountNumber: '409291046720',
+          fullName: 'Ananya Iyer',
+          email: 'ananya.iyer@nexabank.in',
+          phone: '+91 98402 19745',
+          address: '7B Kasturba Nagar, 3rd Cross Street, Adyar',
+          city: 'Chennai, Tamil Nadu 600020',
+          customerId: 'CIF-8860104',
+          panNumber: 'AGYPI8402L',
+          aadhaarLast4: '9064',
+          dateOfBirth: '1986-06-05',
+          occupation: 'Founder, Iyer Textiles Export',
+          nomineeName: 'Karthik Iyer',
+          nomineeRelation: 'Spouse',
+          accountTier: 'Imperia' as const,
+          accountType: 'Current Reserve' as AccountType,
+          branchName: 'Adyar Branch, Chennai',
+          balance: 315000,
+        },
+      ];
+
+      const batch = writeBatch(db);
+      for (const c of seedCustomers) {
+        batch.set(doc(db, 'users', c.userId), {
+          id: c.userId,
+          fullName: c.fullName,
+          email: c.email,
+          phone: c.phone,
+          address: c.address,
+          city: c.city,
+          role: 'customer',
+          status: 'active',
+          twoFactorEnabled: true,
+          loginAlertsEnabled: true,
+          emailNotificationsEnabled: true,
+          customerId: c.customerId,
+          panNumber: c.panNumber,
+          aadhaarLast4: c.aadhaarLast4,
+          dateOfBirth: c.dateOfBirth,
+          occupation: c.occupation,
+          nomineeName: c.nomineeName,
+          nomineeRelation: c.nomineeRelation,
+          kycStatus: 'verified',
+          accountTier: c.accountTier,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        });
+
+        batch.set(doc(db, 'accounts', c.accountId), {
+          id: c.accountId,
+          userId: c.userId,
+          accountNumber: c.accountNumber,
+          ifscCode: 'NEXA0001042',
+          branchName: c.branchName,
+          accountType: c.accountType,
+          balance: c.balance,
+          dailyTransferLimit: 250000,
+          status: 'active',
+          openedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(doc(db, 'accountDirectory', c.accountNumber), {
+          accountNumber: c.accountNumber,
+          accountId: c.accountId,
+          userId: c.userId,
+          ownerName: c.fullName,
+          ifscCode: 'NEXA0001042',
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.set(doc(db, 'beneficiaries', 'ben_priya_nair'), {
+        id: 'ben_priya_nair',
+        userId: primaryUserId,
+        name: 'Priya Nair',
+        nickname: 'Priya (Bengaluru)',
+        accountNumber: '409238194502',
+        ifscCode: 'NEXA0001042',
+        bankName: 'NexaBank India Ltd.',
+        isFavorite: true,
+        addedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+    } catch {
+      // Non-fatal: directory seeding is best-effort on startup
     }
   }, []);
 
@@ -656,6 +881,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const profile = await ensureWorkspaceUser();
         if (!active) return;
         setCurrentUser(profile);
+        void ensureIndianCustomerDirectory(profile.id);
       } catch (error) {
         if (!active) return;
         console.error('Failed to load NexaBank workspace:', error);
@@ -670,7 +896,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => {
       active = false;
     };
-  }, [ensureWorkspaceUser]);
+  }, [ensureWorkspaceUser, ensureIndianCustomerDirectory]);
 
   // Real-time Firestore subscriptions for Customer Dashboard & Admin Console
   useEffect(() => {
@@ -1672,20 +1898,55 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // --- PROFILE & SECURITY ---
   const updateProfile = useCallback(
-    async (updates: { fullName: string; phone: string; address: string; city: string }): Promise<ActionResult> => {
+    async (updates: {
+      fullName: string;
+      phone: string;
+      address: string;
+      city: string;
+      panNumber?: string;
+      aadhaarLast4?: string;
+      dateOfBirth?: string;
+      occupation?: string;
+      nomineeName?: string;
+      nomineeRelation?: string;
+    }): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
       if (!updates.fullName.trim() || updates.fullName.trim().length < 2) {
         return { ok: false, error: 'Full name must be at least 2 characters.' };
       }
 
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'users', currentUser.id), {
+      const cleanPan = (updates.panNumber ?? '').trim().toUpperCase();
+      if (cleanPan && !validatePAN(cleanPan)) {
+        return { ok: false, error: 'Enter a valid 10-character PAN (for example, ABCPD4829F).' };
+      }
+      const cleanAadhaar = (updates.aadhaarLast4 ?? '').replace(/\D/g, '').slice(-4);
+      if ((updates.aadhaarLast4 ?? '').trim() && cleanAadhaar.length !== 4) {
+        return { ok: false, error: 'Enter the last 4 digits of your Aadhaar number.' };
+      }
+      const cleanDob = (updates.dateOfBirth ?? '').trim();
+      if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
+        return { ok: false, error: 'Enter a valid Date of Birth (YYYY-MM-DD).' };
+      }
+
+      const userPatch: Record<string, unknown> = {
         fullName: updates.fullName.trim(),
         phone: updates.phone.trim(),
         address: updates.address.trim(),
         city: updates.city.trim(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (updates.panNumber !== undefined) userPatch.panNumber = cleanPan;
+      if (updates.aadhaarLast4 !== undefined) userPatch.aadhaarLast4 = cleanAadhaar;
+      if (updates.dateOfBirth !== undefined) userPatch.dateOfBirth = cleanDob;
+      if (updates.occupation !== undefined) userPatch.occupation = updates.occupation.trim();
+      if (updates.nomineeName !== undefined) userPatch.nomineeName = updates.nomineeName.trim();
+      if (updates.nomineeRelation !== undefined) userPatch.nomineeRelation = updates.nomineeRelation.trim();
+      if (cleanPan && cleanAadhaar.length === 4) {
+        userPatch.kycStatus = 'verified';
+      }
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', currentUser.id), userPatch);
 
       // Keep routing directory display name synced
       for (const acc of userAccounts) {
@@ -1701,8 +1962,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         userId: currentUser.id,
         senderUserId: currentUser.id,
         category: 'account_activity',
-        title: 'Profile Information Updated',
-        message: 'Your personal contact details on NexaBank have been updated.',
+        title: 'Profile & KYC Details Updated',
+        message: 'Your personal contact and KYC details on NexaBank have been updated.',
         read: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1716,14 +1977,14 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         actorRole: currentUser.role,
         action: 'PROFILE_UPDATED',
         target: currentUser.customerId,
-        details: 'Updated profile contact details.',
+        details: 'Updated personal contact and KYC profile details.',
         severity: 'info',
         createdAt: serverTimestamp(),
       });
 
       try {
         await batch.commit();
-        pushToast({ type: 'success', title: 'Profile updated' });
+        pushToast({ type: 'success', title: 'Profile & KYC details saved' });
         return { ok: true };
       } catch (error) {
         return { ok: false, error: formatPermissionOrGenericError(error, 'Failed to update profile.') };
@@ -1933,7 +2194,15 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       fullName: string;
       email: string;
       phone: string;
+      address?: string;
       city: string;
+      panNumber?: string;
+      aadhaarLast4?: string;
+      dateOfBirth?: string;
+      occupation?: string;
+      nomineeName?: string;
+      nomineeRelation?: string;
+      accountTier?: 'Classic' | 'Preferred' | 'Imperia';
       accountType: AccountType;
       openingBalance: number;
     }): Promise<ActionResult<User>> => {
@@ -1946,27 +2215,53 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return { ok: false, error: 'Email already registered.' };
       }
 
+      const cleanPan = (input.panNumber ?? '').trim().toUpperCase();
+      if (cleanPan && !validatePAN(cleanPan)) {
+        return { ok: false, error: 'Enter a valid 10-character PAN (e.g., ABCPD4829F).' };
+      }
+      const cleanAadhaar = (input.aadhaarLast4 ?? '').replace(/\D/g, '').slice(-4);
+      if ((input.aadhaarLast4 ?? '').trim() && cleanAadhaar.length !== 4) {
+        return { ok: false, error: 'Enter the last 4 digits of Aadhaar.' };
+      }
+
       const userId = `usr_${Date.now()}`;
       const accountId = `acc_${Date.now()}`;
       const accountNumber = generateAccountNumber(accounts.map((a) => a.accountNumber));
       const balance = Math.max(0, Math.round(input.openingBalance * 100) / 100);
       const customerId = `CIF-${Math.floor(8860000 + Math.random() * 90000)}`;
       const txId = generateTransactionId();
+      const addressVal = input.address?.trim() || '14 MG Road, Indiranagar';
+      const cityVal = input.city.trim() || 'Mumbai, Maharashtra';
+      const phoneVal = input.phone.trim() || '+91 98114 55210';
+      const occupationVal = input.occupation?.trim() || 'Salaried Professional';
+      const nomineeNameVal = input.nomineeName?.trim() || '';
+      const nomineeRelationVal = input.nomineeRelation?.trim() || 'Spouse';
+      const dobVal = (input.dateOfBirth ?? '').trim();
+      const tierVal = input.accountTier ?? 'Preferred';
+      const kycVal: 'verified' | 'pending' = cleanPan && cleanAadhaar.length === 4 ? 'verified' : 'pending';
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'users', userId), {
         id: userId,
         fullName: input.fullName.trim(),
         email,
-        phone: input.phone.trim() || '+91 98114 55210',
-        address: '14 MG Road, Indiranagar',
-        city: input.city.trim() || 'Mumbai, Maharashtra',
+        phone: phoneVal,
+        address: addressVal,
+        city: cityVal,
         role: 'customer',
         status: 'active',
         twoFactorEnabled: true,
         loginAlertsEnabled: true,
         emailNotificationsEnabled: true,
         customerId,
+        panNumber: cleanPan,
+        aadhaarLast4: cleanAadhaar,
+        dateOfBirth: dobVal,
+        occupation: occupationVal,
+        nomineeName: nomineeNameVal,
+        nomineeRelation: nomineeRelationVal,
+        kycStatus: kycVal,
+        accountTier: tierVal,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         lastLoginAt: serverTimestamp(),
@@ -2043,9 +2338,9 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         id: userId,
         fullName: input.fullName.trim(),
         email,
-        phone: input.phone.trim() || '+91 98114 55210',
-        address: '14 MG Road, Indiranagar',
-        city: input.city.trim() || 'Mumbai, Maharashtra',
+        phone: phoneVal,
+        address: addressVal,
+        city: cityVal,
         role: 'customer',
         status: 'active',
         createdAt: nowIso,
@@ -2054,6 +2349,14 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         loginAlertsEnabled: true,
         emailNotificationsEnabled: true,
         customerId,
+        panNumber: cleanPan,
+        aadhaarLast4: cleanAadhaar,
+        dateOfBirth: dobVal,
+        occupation: occupationVal,
+        nomineeName: nomineeNameVal,
+        nomineeRelation: nomineeRelationVal,
+        kycStatus: kycVal,
+        accountTier: tierVal,
       };
 
       pushToast({

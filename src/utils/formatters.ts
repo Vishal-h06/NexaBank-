@@ -79,6 +79,23 @@ export function validateIFSC(code: string): boolean {
   return /^[A-Z]{4}0[A-Z0-9]{6}$/.test(code.trim().toUpperCase());
 }
 
+export function validatePAN(pan: string): boolean {
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan.trim().toUpperCase());
+}
+
+export function maskPAN(pan?: string): string {
+  const clean = (pan ?? '').trim().toUpperCase();
+  if (!clean) return 'Not Provided';
+  if (clean.length !== 10) return clean;
+  return `${clean.slice(0, 2)}XXX${clean.slice(5)}`;
+}
+
+export function maskAadhaarLast4(last4?: string): string {
+  const digits = (last4 ?? '').replace(/\D/g, '').slice(-4);
+  if (digits.length !== 4) return 'Not Linked';
+  return `XXXX XXXX ${digits}`;
+}
+
 export function generateTransactionId(): string {
   const now = new Date();
   const y = now.getFullYear();

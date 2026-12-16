@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Moon, Save, Shield, ShieldCheck, Sun, User as UserIcon, Volume2, VolumeX } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { useTheme } from '../../context/ThemeContext';
-import { formatINR, maskAccountNumber } from '../../utils/formatters';
+import { formatINR, maskAccountNumber, maskAadhaarLast4 } from '../../utils/formatters';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -20,8 +20,28 @@ export const SettingsView: React.FC = () => {
   const [phone, setPhone] = useState(currentUser?.phone ?? '');
   const [address, setAddress] = useState(currentUser?.address ?? '');
   const [city, setCity] = useState(currentUser?.city ?? '');
+  const [panNumber, setPanNumber] = useState(currentUser?.panNumber ?? '');
+  const [aadhaarLast4, setAadhaarLast4] = useState(currentUser?.aadhaarLast4 ?? '');
+  const [dateOfBirth, setDateOfBirth] = useState(currentUser?.dateOfBirth ?? '');
+  const [occupation, setOccupation] = useState(currentUser?.occupation ?? '');
+  const [nomineeName, setNomineeName] = useState(currentUser?.nomineeName ?? '');
+  const [nomineeRelation, setNomineeRelation] = useState(currentUser?.nomineeRelation ?? 'Spouse');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileErr, setProfileErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setFullName(currentUser.fullName ?? '');
+    setPhone(currentUser.phone ?? '');
+    setAddress(currentUser.address ?? '');
+    setCity(currentUser.city ?? '');
+    setPanNumber(currentUser.panNumber ?? '');
+    setAadhaarLast4(currentUser.aadhaarLast4 ?? '');
+    setDateOfBirth(currentUser.dateOfBirth ?? '');
+    setOccupation(currentUser.occupation ?? '');
+    setNomineeName(currentUser.nomineeName ?? '');
+    setNomineeRelation(currentUser.nomineeRelation ?? 'Spouse');
+  }, [currentUser]);
 
   const [twoFactor, setTwoFactor] = useState(currentUser?.twoFactorEnabled ?? true);
   const [loginAlerts, setLoginAlerts] = useState(currentUser?.loginAlertsEnabled ?? true);
@@ -41,7 +61,18 @@ export const SettingsView: React.FC = () => {
     setProfileErr(null);
     setSavingProfile(true);
     try {
-      const res = await updateProfile({ fullName, phone, address, city });
+      const res = await updateProfile({
+        fullName,
+        phone,
+        address,
+        city,
+        panNumber,
+        aadhaarLast4,
+        dateOfBirth,
+        occupation,
+        nomineeName,
+        nomineeRelation,
+      });
       if (!res.ok) setProfileErr(res.error ?? 'Failed to save profile.');
     } finally {
       setSavingProfile(false);
@@ -235,9 +266,15 @@ export const SettingsView: React.FC = () => {
           onSubmit={handleProfileSave}
           className="lg:col-span-6 bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 space-y-4"
         >
-          <div className="flex items-center gap-2 pb-3 border-b border-[var(--nb-border)]">
-            <UserIcon className="w-4 h-4 text-[var(--nb-brand-text)]" />
-            <h3 className="text-sm font-bold text-[var(--nb-ink)]">Personal Profile</h3>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--nb-border)]">
+            <div className="flex items-center gap-2">
+              <UserIcon className="w-4 h-4 text-[var(--nb-brand-text)]" />
+              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Personal Profile &amp; KYC Details</h3>
+            </div>
+            <span className="text-[11px] font-semibold text-[var(--nb-success)]">
+              {currentUser.accountTier ? `${currentUser.accountTier} · ` : ''}
+              {currentUser.kycStatus === 'pending' ? 'KYC Pending' : 'KYC Verified'}
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -274,7 +311,7 @@ export const SettingsView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">City & State</label>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">City &amp; State</label>
               <input
                 type="text"
                 value={city}
@@ -294,6 +331,84 @@ export const SettingsView: React.FC = () => {
               placeholder="Flat 1402, Sea Breeze Towers, Prabhadevi"
               className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Date of Birth</label>
+              <input
+                type="date"
+                value={dateOfBirth}
+                onChange={(e) => setDateOfBirth(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Occupation</label>
+              <input
+                type="text"
+                maxLength={80}
+                value={occupation}
+                onChange={(e) => setOccupation(e.target.value)}
+                placeholder="e.g., Senior Product Architect"
+                className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">PAN Card Number</label>
+              <input
+                type="text"
+                maxLength={10}
+                value={panNumber}
+                onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                placeholder="ABCPD4829F"
+                className="w-full px-3 py-2 text-sm font-mono uppercase border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">
+                Aadhaar Last 4 Digits ({maskAadhaarLast4(aadhaarLast4)})
+              </label>
+              <input
+                type="text"
+                maxLength={4}
+                value={aadhaarLast4}
+                onChange={(e) => setAadhaarLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="7842"
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Registered Nominee</label>
+              <input
+                type="text"
+                maxLength={120}
+                value={nomineeName}
+                onChange={(e) => setNomineeName(e.target.value)}
+                placeholder="e.g., Meera Deshmukh"
+                className="w-full px-3 py-2 text-sm border border-[var(--nb-border)] rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[var(--nb-ink)] mb-1">Nominee Relationship</label>
+              <select
+                value={nomineeRelation}
+                onChange={(e) => setNomineeRelation(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-md"
+              >
+                <option value="Spouse">Spouse</option>
+                <option value="Parent">Parent</option>
+                <option value="Child">Child</option>
+                <option value="Sibling">Sibling</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
           </div>
 
           {profileErr && <p className="text-xs text-[var(--nb-error)]">{profileErr}</p>}
