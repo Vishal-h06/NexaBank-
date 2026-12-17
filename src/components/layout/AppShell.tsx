@@ -10,6 +10,7 @@ import {
   Landmark,
   LayoutDashboard,
   ListOrdered,
+  LogOut,
   Megaphone,
   Menu,
   Moon,
@@ -87,6 +88,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     soundEnabled,
     setSoundEnabled,
     pushToast,
+    logout,
   } = useBanking();
   const { theme, toggleTheme } = useTheme();
 
@@ -233,11 +235,22 @@ export const AppShell: React.FC<AppShellProps> = ({
         })}
       </nav>
 
-      {/* Bottom Cloud Note */}
-      <div className="p-3 border-t border-[var(--nb-border)] shrink-0">
+      {/* Bottom Cloud Note & Sign Out */}
+      <div className="p-3 border-t border-[var(--nb-border)] space-y-2 shrink-0">
         <div className="px-3 py-2 bg-[var(--nb-surface-subtle)] rounded-md text-[11px] text-[var(--nb-muted)] leading-snug">
           Cloud ledger · Real-time sync
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            void logout();
+          }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-[var(--nb-error)] hover:bg-[var(--nb-error)]/8 rounded-md transition-colors"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
+        </button>
       </div>
     </div>
   );
@@ -558,6 +571,18 @@ export const AppShell: React.FC<AppShellProps> = ({
                         <VolumeX className="w-3.5 h-3.5 text-[var(--nb-muted)]" />
                       )}
                       <span>{soundEnabled ? 'Mute Notification Sound' : 'Enable Notification Sound'}</span>
+                    </button>
+                    <div className="my-1 border-t border-[var(--nb-border)]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        void logout();
+                      }}
+                      className="w-full px-3.5 py-2 text-xs text-left text-[var(--nb-error)] font-semibold hover:bg-[var(--nb-error)]/8 flex items-center gap-2"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
                     </button>
                   </div>
                 )}

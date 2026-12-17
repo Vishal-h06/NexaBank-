@@ -6,6 +6,7 @@ type SemanticStatus =
   | 'pending'
   | 'failed'
   | 'active'
+  | 'inactive'
   | 'frozen'
   | 'suspended'
   | 'open'
@@ -22,6 +23,7 @@ const CONFIG: Record<
 > = {
   completed: { label: 'Completed', colorClass: 'text-[var(--nb-success)]', Icon: CheckCircle2 },
   active: { label: 'Active', colorClass: 'text-[var(--nb-success)]', Icon: CheckCircle2 },
+  inactive: { label: 'Inactive', colorClass: 'text-[var(--nb-muted)]', Icon: AlertCircle },
   resolved: { label: 'Resolved', colorClass: 'text-[var(--nb-success)]', Icon: CheckCircle2 },
   pending: { label: 'Pending', colorClass: 'text-[var(--nb-warning)]', Icon: Clock },
   in_review: { label: 'In Review', colorClass: 'text-[var(--nb-warning)]', Icon: Clock },

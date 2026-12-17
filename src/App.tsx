@@ -8,6 +8,9 @@ import { BankingProvider, useBanking } from './context/BankingContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AdminNavId, CustomerNavId, TransferPrefill } from './types/banking';
 
+const AuthView = lazy(() =>
+  import('./components/auth/AuthView').then((m) => ({ default: m.AuthView }))
+);
 const OverviewView = lazy(() =>
   import('./components/customer/OverviewView').then((m) => ({ default: m.OverviewView }))
 );
@@ -157,8 +160,19 @@ const ViewLoadingFallback: React.FC = () => (
 );
 
 const NexaBankRouter: React.FC = () => {
-  const { loading, workspaceError, currentUser, isAdminUser, workspaceMode, setWorkspaceMode } =
-    useBanking();
+  const {
+    authReady,
+    firebaseUser,
+    loading,
+    workspaceError,
+    currentUser,
+    isAdminUser,
+    workspaceMode,
+    setWorkspaceMode,
+  } = useBanking();
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>(() =>
+    getRelativeRoutePath() === '/signup' ? 'signup' : 'login'
+  );
   const [customerNav, setCustomerNav] = useState<CustomerNavId>(() => {
     const rel = getRelativeRoutePath();
     return PATH_TO_CUSTOMER[rel] ?? 'overview';
@@ -189,7 +203,11 @@ const NexaBankRouter: React.FC = () => {
   // Honor initial deep-linked URL paths (including /admin/*) on direct load
   useEffect(() => {
     const rel = getRelativeRoutePath();
-    if (isAdminUser && PATH_TO_ADMIN[rel]) {
+    if (rel === '/signup') {
+      setAuthMode('signup');
+    } else if (rel === '/login') {
+      setAuthMode('login');
+    } else if (isAdminUser && PATH_TO_ADMIN[rel]) {
       setAdminNav(PATH_TO_ADMIN[rel]);
       if (workspaceMode !== 'admin') setWorkspaceMode('admin');
     } else if (PATH_TO_CUSTOMER[rel]) {
@@ -199,28 +217,50 @@ const NexaBankRouter: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep browser address bar aligned when workspaceMode or active nav changes
+  // Keep URL synchronized with auth state and active dashboard route
   useEffect(() => {
+    if (!authReady) return;
+    const currentRel = getRelativeRoutePath();
+
+    if (!firebaseUser) {
+      const targetAuthPath = authMode === 'signup' ? '/signup' : '/login';
+      if (currentRel !== '/login' && currentRel !== '/signup') {
+        syncUrl(targetAuthPath, true);
+      } else if (currentRel !== targetAuthPath) {
+        syncUrl(targetAuthPath, false);
+      }
+      return;
+    }
+
+    if (loading || !currentUser) return;
+
     const expectedPath = isAdmin
       ? ADMIN_ROUTE_PATHS[adminNav]
       : CUSTOMER_ROUTE_PATHS[customerNav];
-    const currentRel = getRelativeRoutePath();
 
-    // Keep both `/` and `/overview` valid for the main overview dashboard
     if (!isAdmin && customerNav === 'overview' && (currentRel === '/' || currentRel === '/overview')) {
       return;
     }
 
     if (currentRel !== expectedPath) {
+      const wasAuthRoute = currentRel === '/login' || currentRel === '/signup';
       const isUnknownPath = !PATH_TO_CUSTOMER[currentRel] && !PATH_TO_ADMIN[currentRel];
-      syncUrl(expectedPath, isUnknownPath);
+      syncUrl(expectedPath, wasAuthRoute || isUnknownPath);
     }
-  }, [workspaceMode, isAdmin, adminNav, customerNav, syncUrl]);
+  }, [authReady, firebaseUser, authMode, loading, currentUser, workspaceMode, isAdmin, adminNav, customerNav, syncUrl]);
 
   // Handle browser Back / Forward navigation
   useEffect(() => {
     const onPopState = () => {
       const rel = getRelativeRoutePath();
+      if (rel === '/signup') {
+        setAuthMode('signup');
+        return;
+      }
+      if (rel === '/login') {
+        setAuthMode('login');
+        return;
+      }
       if (isAdminUser && PATH_TO_ADMIN[rel]) {
         if (workspaceMode !== 'admin') setWorkspaceMode('admin');
         setAdminNav(PATH_TO_ADMIN[rel]);
@@ -237,15 +277,32 @@ const NexaBankRouter: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, [isAdminUser, isAdmin, workspaceMode, setWorkspaceMode]);
 
-  if (loading) {
+  if (!authReady || loading) {
     return (
       <div className="min-h-screen bg-[var(--nb-bg)] flex items-center justify-center p-6">
         <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg px-8 py-6 text-center space-y-2 shadow-sm">
           <div className="w-6 h-6 border-2 border-[var(--nb-primary)] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-semibold text-[var(--nb-ink)]">Connecting to NexaBank</p>
-          <p className="text-xs text-[var(--nb-muted)]">Loading your cloud banking dashboard...</p>
+          <p className="text-xs text-[var(--nb-muted)]">Verifying secure session and cloud ledger...</p>
         </div>
       </div>
+    );
+  }
+
+  if (!firebaseUser) {
+    return (
+      <>
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <AuthView
+            mode={authMode}
+            onSwitchMode={(next) => {
+              setAuthMode(next);
+              syncUrl(next === 'signup' ? '/signup' : '/login');
+            }}
+          />
+        </Suspense>
+        <ToastStack />
+      </>
     );
   }
 

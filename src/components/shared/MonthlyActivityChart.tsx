@@ -23,7 +23,7 @@ export const MonthlyActivityChart: React.FC<MonthlyActivityChartProps> = ({
 
   const buckets = useMemo<MonthBucket[]>(() => {
     const months: MonthBucket[] = [];
-    const anchor = new Date('2026-12-15T00:00:00Z');
+    const anchor = new Date();
     for (let i = 5; i >= 0; i--) {
       const d = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - i, 1));
       const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;

@@ -11,7 +11,13 @@ import {
 } from 'lucide-react';
 import { useBanking } from '../../context/BankingContext';
 import { CustomerNavId } from '../../types/banking';
-import { formatDateOnly, formatINR, maskAccountNumber } from '../../utils/formatters';
+import {
+  formatDateOnly,
+  formatINR,
+  maskAadhaarLast4,
+  maskAccountNumber,
+  maskPAN,
+} from '../../utils/formatters';
 import { StatusText } from '../shared/StatusText';
 
 interface AccountsViewProps {
@@ -25,7 +31,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   onStartTransfer,
   onOpenCashModal,
 }) => {
-  const { userAccounts, userTransactions } = useBanking();
+  const { currentUser, userAccounts, userTransactions } = useBanking();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -57,6 +63,41 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           </p>
         </div>
       </div>
+
+      {currentUser && (
+        <section className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div>
+            <p className="text-[11px] text-[var(--nb-muted)]">Primary Account Holder</p>
+            <p className="font-semibold text-[var(--nb-ink)] mt-0.5">{currentUser.fullName}</p>
+            <p className="font-mono text-[11px] text-[var(--nb-muted)] mt-0.5">
+              {currentUser.customerId} · {currentUser.accountTier ?? 'Imperia'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-[var(--nb-muted)]">PAN &amp; Aadhaar KYC</p>
+            <p className="font-mono font-medium text-[var(--nb-ink)] mt-0.5">
+              {maskPAN(currentUser.panNumber)} · {maskAadhaarLast4(currentUser.aadhaarLast4)}
+            </p>
+            <p className="text-[var(--nb-success)] font-semibold mt-0.5">
+              {currentUser.kycStatus === 'pending' ? 'KYC Pending' : 'Full KYC Verified'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-[var(--nb-muted)]">Registered Contact</p>
+            <p className="font-mono text-[var(--nb-ink)] mt-0.5">{currentUser.phone || 'Not provided'}</p>
+            <p className="text-[var(--nb-muted)] truncate mt-0.5">{currentUser.email}</p>
+          </div>
+          <div>
+            <p className="text-[11px] text-[var(--nb-muted)]">Communication Address &amp; Nominee</p>
+            <p className="text-[var(--nb-ink)] truncate mt-0.5">
+              {currentUser.address ? `${currentUser.address}, ${currentUser.city}` : currentUser.city}
+            </p>
+            <p className="text-[var(--nb-muted)] mt-0.5">
+              Nominee: {currentUser.nomineeName || 'Not Registered'}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Individual Accounts */}
       <div className="space-y-4">
@@ -162,6 +203,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   >
                     <ArrowUpRight className="w-3.5 h-3.5 text-[var(--nb-error)]" />
                     <span>Withdraw</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('transactions')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--nb-ink)] bg-[var(--nb-surface)] hover:bg-[var(--nb-surface-hover)] border border-[var(--nb-border)] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <span>Transactions</span>
                   </button>
                   <button
                     type="button"

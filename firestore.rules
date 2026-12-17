@@ -117,7 +117,7 @@ service cloud.firestore {
           'id', 'accountId', 'userId', 'senderUserId', 'description',
           'counterpartyName', 'counterpartyAccount', 'counterpartyIfsc',
           'rail', 'category', 'type', 'amount', 'balanceAfter',
-          'status', 'remarks', 'flagged', 'createdAt', 'updatedAt'
+          'status', 'remarks', 'flagged', 'occurredAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.accountId) &&
@@ -139,8 +139,29 @@ service cloud.firestore {
         data.status in ['completed', 'pending', 'failed'] &&
         data.remarks is string && data.remarks.size() <= 240 &&
         data.flagged is bool &&
+        (!('occurredAt' in data) || data.occurredAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    // --- Authentication & Authorization Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'surajamrocksat@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     function isValidBeneficiary(data) {
@@ -150,7 +171,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'userId', 'name', 'nickname', 'accountNumber',
-          'ifscCode', 'bankName', 'isFavorite', 'addedAt', 'updatedAt'
+          'ifscCode', 'bankName', 'isFavorite', 'status', 'addedAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.userId) &&
@@ -160,6 +181,7 @@ service cloud.firestore {
         isValidIfsc(data.ifscCode) &&
         data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 120 &&
         data.isFavorite is bool &&
+        (!('status' in data) || data.status in ['active', 'inactive']) &&
         data.addedAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -246,42 +268,52 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // --- Collection Rules (Direct No-Auth Portal with Schema Validation) ---
+    // --- Collection Rules (Zero-Trust Per-User Isolation + Admin Oversight) ---
     match /test/connection {
       allow get: if request.time != null;
       allow list, write: if false;
     }
 
     match /admins/{uid} {
-      allow read, write: if false;
+      allow get: if isOwner(uid) || isAdmin();
+      allow list, write: if false;
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && isBoundedList(200);
       allow create: if isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().id == userId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        incoming().lastLoginAt == request.time;
+        incoming().lastLoginAt == request.time &&
+        (
+          (isOwner(userId) && incoming().role == 'customer' && incoming().status == 'active') ||
+          isAdmin()
+        );
       allow update: if isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().customerId == existing().customerId &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().role == existing().role && incoming().status == existing().status) ||
+          isAdmin()
+        );
       allow delete: if false;
     }
 
     match /accounts/{accountId} {
-      allow get: if isValidId(accountId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(accountId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && isBoundedList(200) && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(accountId) &&
         isValidBankAccount(incoming()) &&
         incoming().id == accountId &&
         incoming().openedAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        ((isSignedIn() && incoming().userId == request.auth.uid) || isAdmin());
       allow update: if isValidId(accountId) &&
         isValidBankAccount(incoming()) &&
         incoming().id == existing().id &&
@@ -289,29 +321,48 @@ service cloud.firestore {
         incoming().accountNumber == existing().accountNumber &&
         incoming().ifscCode == existing().ifscCode &&
         incoming().openedAt == existing().openedAt &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          (isSignedIn() && existing().userId == request.auth.uid && incoming().status == existing().status) ||
+          isAdmin() ||
+          (
+            isSignedIn() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt', 'lastCreditTxId']) &&
+            incoming().balance > existing().balance &&
+            incoming().balance <= existing().balance + 1000000 &&
+            'lastCreditTxId' in incoming() &&
+            existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)) &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.type == 'credit' &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.accountId == accountId &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastCreditTxId)).data.senderUserId == request.auth.uid
+          )
+        );
       allow delete: if false;
     }
 
     match /accountDirectory/{accountNumber} {
-      allow get: if isValidAccountNumber(accountNumber);
-      allow list: if isBoundedList(200);
+      allow get: if isSignedIn() && isValidAccountNumber(accountNumber);
+      allow list: if isAdmin() && isBoundedList(200);
       allow create, update: if isValidAccountNumber(accountNumber) &&
         isValidDirectoryEntry(incoming()) &&
         incoming().accountNumber == accountNumber &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        ((isSignedIn() && incoming().userId == request.auth.uid) || isAdmin());
       allow delete: if false;
     }
 
     match /transactions/{txId} {
-      allow get: if isValidId(txId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && isBoundedList(200) && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(txId) &&
+        isSignedIn() &&
         isValidTransaction(incoming()) &&
         incoming().id == txId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isValidId(txId) &&
+        incoming().updatedAt == request.time &&
+        (incoming().senderUserId == request.auth.uid || isAdmin());
+      allow update: if isAdmin() &&
+        isValidId(txId) &&
         isValidTransaction(incoming()) &&
         incoming().id == existing().id &&
         incoming().accountId == existing().accountId &&
@@ -326,60 +377,87 @@ service cloud.firestore {
     }
 
     match /beneficiaries/{beneficiaryId} {
-      allow get: if isValidId(beneficiaryId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(beneficiaryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && isBoundedList(200) && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(beneficiaryId) &&
+        isSignedIn() &&
         isValidBeneficiary(incoming()) &&
         incoming().id == beneficiaryId &&
+        incoming().userId == request.auth.uid &&
         incoming().addedAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(beneficiaryId) &&
+        isSignedIn() &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
         isValidBeneficiary(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().addedAt == existing().addedAt &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(beneficiaryId);
+      allow delete: if isValidId(beneficiaryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && isBoundedList(200) && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(notificationId) &&
+        isSignedIn() &&
         isValidNotification(incoming()) &&
         incoming().id == notificationId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().senderUserId == request.auth.uid &&
+            (
+              incoming().userId == request.auth.uid ||
+              (
+                incoming().category == 'money_received' &&
+                'relatedTransactionId' in incoming() &&
+                incoming().relatedTransactionId is string &&
+                existsAfter(/databases/$(database)/documents/transactions/$(incoming().relatedTransactionId))
+              )
+            )
+          )
+        );
       allow update: if isValidId(notificationId) &&
+        isSignedIn() &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
         isValidNotification(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
         incoming().senderUserId == existing().senderUserId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(notificationId);
+      allow delete: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /auditLogs/{auditId} {
-      allow get: if isValidId(auditId);
-      allow list: if isBoundedList(200);
+      allow get: if isAdmin() && isValidId(auditId);
+      allow list: if isAdmin() && isBoundedList(200);
       allow create: if isValidId(auditId) &&
+        isSignedIn() &&
         isValidAuditLog(incoming()) &&
         incoming().id == auditId &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time &&
+        (incoming().actorId == request.auth.uid || isAdmin());
       allow update, delete: if false;
     }
 
     match /supportTickets/{ticketId} {
-      allow get: if isValidId(ticketId);
-      allow list: if isBoundedList(200);
+      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && isBoundedList(200) && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(ticketId) &&
+        isSignedIn() &&
         isValidSupportTicket(incoming()) &&
         incoming().id == ticketId &&
+        incoming().userId == request.auth.uid &&
         incoming().status == 'open' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(ticketId) &&
+      allow update: if isAdmin() &&
+        isValidId(ticketId) &&
         isValidSupportTicket(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
@@ -390,9 +468,10 @@ service cloud.firestore {
     }
 
     match /systemSettings/{settingId} {
-      allow get: if isValidId(settingId);
-      allow list: if isBoundedList(50);
-      allow create, update: if isValidId(settingId) &&
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin() && isBoundedList(50);
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
         isValidSystemSetting(incoming()) &&
         incoming().id == settingId &&
         incoming().updatedAt == request.time;

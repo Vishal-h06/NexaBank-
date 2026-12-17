@@ -95,6 +95,7 @@ export interface Beneficiary {
   ifscCode: string;
   bankName: string;
   isFavorite: boolean;
+  status?: 'active' | 'inactive';
   addedAt: string;
 }
 

@@ -1,5 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile as updateFirebaseAuthProfile,
+  User as FirebaseUser,
+} from 'firebase/auth';
+import {
   collection,
   deleteDoc,
   doc,
@@ -17,7 +30,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, testFirestoreConnection } from '../lib/firebase';
+import { auth, db, googleProvider, testFirestoreConnection } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import {
   AccountType,
@@ -82,6 +95,8 @@ interface TransferInput {
 interface BankingContextValue {
   store: BankingStore;
   loading: boolean;
+  authReady: boolean;
+  firebaseUser: FirebaseUser | null;
   workspaceError: string | null;
   currentUser: User | null;
   isAdminUser: boolean;
@@ -101,6 +116,19 @@ interface BankingContextValue {
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
 
+  // Authentication
+  loginWithEmail: (email: string, password: string, rememberMe: boolean) => Promise<ActionResult>;
+  signupWithEmail: (input: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+    confirmPassword: string;
+  }) => Promise<ActionResult>;
+  loginWithGoogle: (rememberMe?: boolean) => Promise<ActionResult>;
+  sendPasswordReset: (email: string) => Promise<ActionResult>;
+  logout: () => Promise<void>;
+
   // Banking operations
   lookupInternalAccount: (accountNumber: string) => Promise<InternalAccountLookup | null>;
   executeTransfer: (input: TransferInput) => Promise<ActionResult<Transaction>>;
@@ -115,6 +143,17 @@ interface BankingContextValue {
     ifscCode: string;
     bankName: string;
   }) => Promise<ActionResult<Beneficiary>>;
+  updateBeneficiary: (
+    beneficiaryId: string,
+    data: {
+      name: string;
+      nickname: string;
+      accountNumber: string;
+      ifscCode: string;
+      bankName: string;
+      status: 'active' | 'inactive';
+    }
+  ) => Promise<ActionResult>;
   removeBeneficiary: (beneficiaryId: string) => Promise<void>;
   toggleBeneficiaryFavorite: (beneficiaryId: string) => Promise<void>;
 
@@ -261,7 +300,12 @@ function mapTransactionDoc(id: string, data: Record<string, unknown>): Transacti
     accountId: String(data.accountId ?? ''),
     userId: String(data.userId ?? ''),
     senderUserId: typeof data.senderUserId === 'string' ? data.senderUserId : undefined,
-    timestamp: toIso(data.createdAt ?? data.timestamp),
+    timestamp: toIso(
+      data.occurredAt ??
+        (id === 'TXN_OPENING_PRIMARY' ? '2026-07-01T03:45:00.000Z' : undefined) ??
+        data.createdAt ??
+        data.timestamp
+    ),
     description: String(data.description ?? ''),
     counterpartyName: String(data.counterpartyName ?? ''),
     counterpartyAccount: String(data.counterpartyAccount ?? ''),
@@ -287,6 +331,7 @@ function mapBeneficiaryDoc(id: string, data: Record<string, unknown>): Beneficia
     ifscCode: String(data.ifscCode ?? ''),
     bankName: String(data.bankName ?? ''),
     isFavorite: Boolean(data.isFavorite ?? false),
+    status: data.status === 'inactive' ? 'inactive' : 'active',
     addedAt: toIso(data.addedAt),
   };
 }
@@ -419,9 +464,128 @@ function formatPermissionOrGenericError(err: unknown, fallback: string): string 
   return fallback;
 }
 
-const DEFAULT_PRIMARY_USER_ID = 'nexabank_primary_user';
+function formatAuthError(err: unknown, fallback: string): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email address or password. Please verify your credentials.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email address already exists. Please sign in instead.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before completing.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method). Enable Email/Password or use Continue with Google.';
+    default:
+      if (err instanceof Error && err.message) return err.message;
+      return fallback;
+  }
+}
+
+const SAMPLE_BENEFICIARIES = [
+  {
+    suffix: '01',
+    name: 'Rahul Sharma',
+    nickname: 'Rahul · SBI',
+    bankName: 'SBI',
+    accountNumber: '123456789012',
+    ifscCode: 'SBIN0000813',
+    isFavorite: true,
+  },
+  {
+    suffix: '02',
+    name: 'Priya Verma',
+    nickname: 'Priya · HDFC Bank',
+    bankName: 'HDFC Bank',
+    accountNumber: '234567890123',
+    ifscCode: 'HDFC0000240',
+    isFavorite: true,
+  },
+  {
+    suffix: '03',
+    name: 'Arjun Patel',
+    nickname: 'Arjun · ICICI Bank',
+    bankName: 'ICICI Bank',
+    accountNumber: '345678901234',
+    ifscCode: 'ICIC0000024',
+    isFavorite: true,
+  },
+  {
+    suffix: '04',
+    name: 'Sneha Reddy',
+    nickname: 'Sneha · Axis Bank',
+    bankName: 'Axis Bank',
+    accountNumber: '456789012345',
+    ifscCode: 'UTIB0000037',
+    isFavorite: false,
+  },
+  {
+    suffix: '05',
+    name: 'Aditya Kumar',
+    nickname: 'Aditya · PNB',
+    bankName: 'PNB',
+    accountNumber: '567890123456',
+    ifscCode: 'PUNB0001200',
+    isFavorite: false,
+  },
+  {
+    suffix: '06',
+    name: 'Ananya Singh',
+    nickname: 'Ananya · Kotak Bank',
+    bankName: 'Kotak Bank',
+    accountNumber: '678901234567',
+    ifscCode: 'KKBK0000958',
+    isFavorite: false,
+  },
+  {
+    suffix: '07',
+    name: 'Karan Mehta',
+    nickname: 'Karan · Canara Bank',
+    bankName: 'Canara Bank',
+    accountNumber: '789012345678',
+    ifscCode: 'CNRB0000412',
+    isFavorite: false,
+  },
+  {
+    suffix: '08',
+    name: 'Neha Gupta',
+    nickname: 'Neha · Bank of Baroda',
+    bankName: 'Bank of Baroda',
+    accountNumber: '890123456789',
+    ifscCode: 'BARB0NARIMA',
+    isFavorite: false,
+  },
+  {
+    suffix: '09',
+    name: 'Rohan Das',
+    nickname: 'Rohan · Union Bank',
+    bankName: 'Union Bank',
+    accountNumber: '901234567890',
+    ifscCode: 'UBIN0530786',
+    isFavorite: false,
+  },
+  {
+    suffix: '10',
+    name: 'Divya Nair',
+    nickname: 'Divya · IDFC FIRST Bank',
+    bankName: 'IDFC FIRST Bank',
+    accountNumber: '112233445566',
+    ifscCode: 'IDFB0040101',
+    isFavorite: false,
+  },
+] as const;
 
 export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -443,6 +607,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const inFlightOpsRef = useRef<Set<string>>(new Set());
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifSyncDoneRef = useRef<boolean>(false);
+  const pendingSignupMetaRef = useRef<{ fullName?: string; phone?: string } | null>(null);
+  const provisioningPromisesRef = useRef<Map<string, Promise<User>>>(new Map());
 
   useEffect(() => {
     void testFirestoreConnection();
@@ -466,267 +632,11 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Admin Console remains accessible directly via workspace switcher without login gates
-  const isAdminUser = true;
-
-  const ensureWorkspaceUser = useCallback(async (): Promise<User> => {
-    const primaryRef = doc(db, 'users', DEFAULT_PRIMARY_USER_ID);
-
-    let primarySnap;
-    try {
-      primarySnap = await getDoc(primaryRef);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `users/${DEFAULT_PRIMARY_USER_ID}`);
-    }
-
-    if (primarySnap.exists()) {
-      const existingData = primarySnap.data() as Record<string, unknown>;
-      const mapped = mapUserDoc(primarySnap.id, existingData);
-      const isPlaceholderProfile =
-        mapped.fullName === 'NexaBank Member' &&
-        mapped.address === 'Registered NexaBank Address';
-      const missingKycFields =
-        !mapped.panNumber || !mapped.aadhaarLast4 || !mapped.nomineeName || !mapped.occupation;
-
-      if (isPlaceholderProfile || missingKycFields) {
-        try {
-          const enrichedBatch = writeBatch(db);
-          const profilePatch: Record<string, unknown> = {
-            updatedAt: serverTimestamp(),
-          };
-          if (isPlaceholderProfile) {
-            profilePatch.fullName = 'Aarav Deshmukh';
-            profilePatch.email = 'aarav.deshmukh@nexabank.in';
-            profilePatch.phone = '+91 98204 71290';
-            profilePatch.address = 'Flat 1402, Sea Breeze Towers, Prabhadevi';
-            profilePatch.city = 'Mumbai, Maharashtra 400025';
-          }
-          if (!mapped.panNumber) profilePatch.panNumber = 'ABCPD4829F';
-          if (!mapped.aadhaarLast4) profilePatch.aadhaarLast4 = '7842';
-          if (!mapped.dateOfBirth) profilePatch.dateOfBirth = '1994-08-19';
-          if (!mapped.occupation) profilePatch.occupation = 'Senior Product Architect';
-          if (!mapped.nomineeName) profilePatch.nomineeName = 'Meera Deshmukh';
-          if (!mapped.nomineeRelation) profilePatch.nomineeRelation = 'Spouse';
-          if (!mapped.kycStatus) profilePatch.kycStatus = 'verified';
-          if (!mapped.accountTier) profilePatch.accountTier = 'Imperia';
-
-          enrichedBatch.update(primaryRef, profilePatch);
-          if (isPlaceholderProfile) {
-            const primaryAccSnap = await getDoc(doc(db, 'accounts', 'acc_nexabank_primary'));
-            if (primaryAccSnap.exists()) {
-              const accData = primaryAccSnap.data() as Record<string, unknown>;
-              if (accData.branchName === 'NexaBank Digital Central Branch') {
-                enrichedBatch.update(doc(db, 'accounts', 'acc_nexabank_primary'), {
-                  branchName: 'Nariman Point Flagship Branch, Mumbai',
-                  updatedAt: serverTimestamp(),
-                });
-              }
-              const acctNum = String(accData.accountNumber ?? '');
-              if (acctNum) {
-                enrichedBatch.update(doc(db, 'accountDirectory', acctNum), {
-                  ownerName: 'Aarav Deshmukh',
-                  updatedAt: serverTimestamp(),
-                });
-              }
-            }
-          }
-          await enrichedBatch.commit();
-          return {
-            ...mapped,
-            ...(isPlaceholderProfile
-              ? {
-                  fullName: 'Aarav Deshmukh',
-                  email: 'aarav.deshmukh@nexabank.in',
-                  phone: '+91 98204 71290',
-                  address: 'Flat 1402, Sea Breeze Towers, Prabhadevi',
-                  city: 'Mumbai, Maharashtra 400025',
-                }
-              : {}),
-            panNumber: mapped.panNumber ?? 'ABCPD4829F',
-            aadhaarLast4: mapped.aadhaarLast4 ?? '7842',
-            dateOfBirth: mapped.dateOfBirth ?? '1994-08-19',
-            occupation: mapped.occupation ?? 'Senior Product Architect',
-            nomineeName: mapped.nomineeName ?? 'Meera Deshmukh',
-            nomineeRelation: mapped.nomineeRelation ?? 'Spouse',
-            kycStatus: mapped.kycStatus ?? 'verified',
-            accountTier: mapped.accountTier ?? 'Imperia',
-          };
-        } catch {
-          return mapped;
-        }
-      }
-      return mapped;
-    }
-
-    // Preserve any existing customer profile in Firestore before creating a default workspace user
-    try {
-      const existingCustomers = await getDocs(
-        query(collection(db, 'users'), where('role', '==', 'customer'), limit(1))
-      );
-      if (!existingCustomers.empty) {
-        const firstDoc = existingCustomers.docs[0];
-        return mapUserDoc(firstDoc.id, firstDoc.data() as Record<string, unknown>);
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, 'users');
-    }
-
-    // Fresh workspace bootstrap (atomic transaction so concurrent tabs never duplicate initial records)
-    const fullName = 'Aarav Deshmukh';
-    const email = 'aarav.deshmukh@nexabank.in';
-    const phone = '+91 98204 71290';
-    const address = 'Flat 1402, Sea Breeze Towers, Prabhadevi';
-    const city = 'Mumbai, Maharashtra 400025';
-    const accountType: AccountType = 'Savings Advantage';
-    const customerId = 'CIF-8860001';
-    const panNumber = 'ABCPD4829F';
-    const aadhaarLast4 = '7842';
-    const dateOfBirth = '1994-08-19';
-    const occupation = 'Senior Product Architect';
-    const nomineeName = 'Meera Deshmukh';
-    const nomineeRelation = 'Spouse';
-    const accountId = 'acc_nexabank_primary';
-    const accountNumber = generateAccountNumber([]);
-    const openingBalance = 25000;
-    const txId = 'TXN_OPENING_PRIMARY';
-    const ntfId = 'ntf_welcome_primary';
-    const audId = 'aud_register_primary';
-
-    try {
-      const provisioned = await runTransaction(db, async (tx) => {
-        const checkSnap = await tx.get(primaryRef);
-        if (checkSnap.exists()) {
-          return mapUserDoc(checkSnap.id, checkSnap.data() as Record<string, unknown>);
-        }
-
-        tx.set(primaryRef, {
-          id: DEFAULT_PRIMARY_USER_ID,
-          fullName,
-          email,
-          phone,
-          address,
-          city,
-          role: 'customer',
-          status: 'active',
-          twoFactorEnabled: true,
-          loginAlertsEnabled: true,
-          emailNotificationsEnabled: true,
-          customerId,
-          panNumber,
-          aadhaarLast4,
-          dateOfBirth,
-          occupation,
-          nomineeName,
-          nomineeRelation,
-          kycStatus: 'verified',
-          accountTier: 'Imperia',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          lastLoginAt: serverTimestamp(),
-        });
-
-        tx.set(doc(db, 'accounts', accountId), {
-          id: accountId,
-          userId: DEFAULT_PRIMARY_USER_ID,
-          accountNumber,
-          ifscCode: 'NEXA0001042',
-          branchName: 'Nariman Point Flagship Branch, Mumbai',
-          accountType,
-          balance: openingBalance,
-          dailyTransferLimit: 200000,
-          status: 'active',
-          openedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        tx.set(doc(db, 'accountDirectory', accountNumber), {
-          accountNumber,
-          accountId,
-          userId: DEFAULT_PRIMARY_USER_ID,
-          ownerName: fullName,
-          ifscCode: 'NEXA0001042',
-          status: 'active',
-          updatedAt: serverTimestamp(),
-        });
-
-        tx.set(doc(db, 'transactions', txId), {
-          id: txId,
-          accountId,
-          userId: DEFAULT_PRIMARY_USER_ID,
-          senderUserId: DEFAULT_PRIMARY_USER_ID,
-          description: 'Opening Balance Credit',
-          counterpartyName: 'NexaBank India Treasury',
-          counterpartyAccount: '409200000001',
-          counterpartyIfsc: 'NEXA0001042',
-          rail: 'DEPOSIT',
-          category: 'Cash Deposit',
-          type: 'credit',
-          amount: openingBalance,
-          balanceAfter: openingBalance,
-          status: 'completed',
-          remarks: 'Initial Savings Advantage opening credit (Nariman Point Branch)',
-          flagged: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        tx.set(doc(db, 'notifications', ntfId), {
-          id: ntfId,
-          userId: DEFAULT_PRIMARY_USER_ID,
-          senderUserId: DEFAULT_PRIMARY_USER_ID,
-          category: 'account_activity',
-          title: 'Welcome to NexaBank India',
-          message: `Your ${accountType} (${maskAccountNumber(accountNumber)}) at Nariman Point Branch is active with ${formatINR(openingBalance)} opening balance.`,
-          read: false,
-          relatedTransactionId: txId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        tx.set(doc(db, 'auditLogs', audId), {
-          id: audId,
-          actorId: DEFAULT_PRIMARY_USER_ID,
-          actorName: fullName,
-          actorRole: 'customer',
-          action: 'WORKSPACE_INITIALIZED',
-          target: accountNumber,
-          details: `Initialized primary workspace account ${maskAccountNumber(accountNumber)} with opening balance ${formatINR(openingBalance)}.`,
-          severity: 'info',
-          createdAt: serverTimestamp(),
-        });
-
-        const nowIso = new Date().toISOString();
-        return {
-          id: DEFAULT_PRIMARY_USER_ID,
-          fullName,
-          email,
-          phone,
-          address,
-          city,
-          role: 'customer' as const,
-          status: 'active' as const,
-          createdAt: nowIso,
-          lastLoginAt: nowIso,
-          twoFactorEnabled: true,
-          loginAlertsEnabled: true,
-          emailNotificationsEnabled: true,
-          customerId,
-          panNumber,
-          aadhaarLast4,
-          dateOfBirth,
-          occupation,
-          nomineeName,
-          nomineeRelation,
-          kycStatus: 'verified' as const,
-          accountTier: 'Imperia' as const,
-        };
-      });
-
-      return provisioned;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${DEFAULT_PRIMARY_USER_ID}`);
-    }
-  }, []);
+  const isAdminUser = Boolean(
+    firebaseUser &&
+      firebaseUser.emailVerified &&
+      (currentUser?.role === 'admin' || firebaseUser.email?.toLowerCase() === 'surajamrocksat@gmail.com')
+  );
 
   const ensureIndianCustomerDirectory = useCallback(async (primaryUserId: string) => {
     try {
@@ -871,38 +781,770 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
 
-  // Load workspace directly from Firestore on mount (no login required)
+  const ensureGenuineTransactionHistory = useCallback(async (primaryUser: User) => {
+    try {
+      const txSentinel = await getDoc(doc(db, 'transactions', 'NXB20261214901245'));
+      if (txSentinel.exists()) return;
+
+      const primaryAccQuery = await getDocs(
+        query(collection(db, 'accounts'), where('userId', '==', primaryUser.id), limit(1))
+      );
+      const primaryAccDoc = primaryAccQuery.docs[0];
+      if (!primaryAccDoc) return;
+
+      const primaryAccData = primaryAccDoc.data() as Record<string, unknown>;
+      const primaryAccId = primaryAccDoc.id;
+      const currentPrimaryBalance = Number(primaryAccData.balance ?? 0);
+      const isUntouchedDefault = Math.abs(currentPrimaryBalance - 25000) < 0.01;
+
+      const primaryLedger = isUntouchedDefault
+        ? [
+            {
+              id: 'NXB20260728410912',
+              occurredAt: '2026-07-28T10:15:00+05:30',
+              description: 'July 2026 Salary Credit — TCS Mumbai',
+              counterpartyName: 'Tata Consultancy Services Payroll',
+              counterpartyAccount: '50200018492011',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Salary & Income',
+              type: 'credit',
+              amount: 165000,
+              balanceAfter: 190000,
+              remarks: 'NEFT/TCSL/SAL0726/AARAV DESHMUKH',
+              flagged: false,
+            },
+            {
+              id: 'NXB20260805772301',
+              occurredAt: '2026-08-05T11:30:00+05:30',
+              description: 'Flat 1402 Prabhadevi Monthly Rent',
+              counterpartyName: 'Rajeshwari Holdings',
+              counterpartyAccount: '50100394812044',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'IMPS',
+              category: 'Rent & Housing',
+              type: 'debit',
+              amount: 42000,
+              balanceAfter: 148000,
+              remarks: 'August 2026 House Rent — Sea Breeze Towers',
+              flagged: false,
+            },
+            {
+              id: 'NXB20260910339184',
+              occurredAt: '2026-09-10T09:45:00+05:30',
+              description: 'Zerodha Mutual Fund SIP Auto-Debit',
+              counterpartyName: 'Zerodha Broking Ltd',
+              counterpartyAccount: '50200091847201',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Investments & SIP',
+              type: 'debit',
+              amount: 35000,
+              balanceAfter: 113000,
+              remarks: 'Nifty 50 Index & Flexi Cap Systematic Plan',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261015662019',
+              occurredAt: '2026-10-15T14:20:00+05:30',
+              description: 'Adani Electricity & Airtel Fiber Bill',
+              counterpartyName: 'Adani Electricity Mumbai Ltd',
+              counterpartyAccount: '002405019283',
+              counterpartyIfsc: 'ICIC0000024',
+              rail: 'IMPS',
+              category: 'Utilities & Bills',
+              type: 'debit',
+              amount: 6350,
+              balanceAfter: 106650,
+              remarks: 'BBPS Consumer 102948571 + Broadband',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261102884210',
+              occurredAt: '2026-11-02T10:05:00+05:30',
+              description: 'November Salary & Diwali Bonus Credit',
+              counterpartyName: 'Tata Consultancy Services Payroll',
+              counterpartyAccount: '50200018492011',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Salary & Income',
+              type: 'credit',
+              amount: 165000,
+              balanceAfter: 271650,
+              remarks: 'NEFT/TCSL/SAL1126/FESTIVE BONUS',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261118449021',
+              occurredAt: '2026-11-18T17:40:00+05:30',
+              description: 'HDFC Millennia Credit Card Bill XX4821',
+              counterpartyName: 'HDFC Bank Credit Cards',
+              counterpartyAccount: '409200004821',
+              counterpartyIfsc: 'HDFC0000001',
+              rail: 'NEFT',
+              category: 'Dining & Retail',
+              type: 'debit',
+              amount: 40000,
+              balanceAfter: 231650,
+              remarks: 'November Statement Auto-Settlement',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261204551290',
+              occurredAt: '2026-12-04T12:10:00+05:30',
+              description: 'Flat 1402 Prabhadevi Monthly Rent',
+              counterpartyName: 'Rajeshwari Holdings',
+              counterpartyAccount: '50100394812044',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'IMPS',
+              category: 'Rent & Housing',
+              type: 'debit',
+              amount: 42000,
+              balanceAfter: 189650,
+              remarks: 'December 2026 House Rent — Sea Breeze Towers',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261214901245',
+              occurredAt: '2026-12-14T18:55:00+05:30',
+              description: 'ATM Cash Withdrawal — Nariman Point',
+              counterpartyName: 'Nariman Point ATM #042',
+              counterpartyAccount: '409200000042',
+              counterpartyIfsc: 'NEXA0001042',
+              rail: 'WITHDRAWAL',
+              category: 'Cash Withdrawal',
+              type: 'debit',
+              amount: 5000,
+              balanceAfter: 184650,
+              remarks: 'Self Cash Withdrawal — Nariman Point Lobby ATM',
+              flagged: false,
+            },
+          ]
+        : [
+            {
+              id: 'NXB20260728410912',
+              occurredAt: '2026-07-28T10:15:00+05:30',
+              description: 'July 2026 Salary Credit — TCS Mumbai',
+              counterpartyName: 'Tata Consultancy Services Payroll',
+              counterpartyAccount: '50200018492011',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Salary & Income',
+              type: 'credit',
+              amount: 82000,
+              balanceAfter: -1,
+              remarks: 'NEFT/TCSL/SAL0726/AARAV DESHMUKH',
+              flagged: false,
+            },
+            {
+              id: 'NXB20260805772301',
+              occurredAt: '2026-08-05T11:30:00+05:30',
+              description: 'Flat 1402 Prabhadevi Monthly Rent',
+              counterpartyName: 'Rajeshwari Holdings',
+              counterpartyAccount: '50100394812044',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'IMPS',
+              category: 'Rent & Housing',
+              type: 'debit',
+              amount: 42000,
+              balanceAfter: -1,
+              remarks: 'August 2026 House Rent — Sea Breeze Towers',
+              flagged: false,
+            },
+            {
+              id: 'NXB20260910339184',
+              occurredAt: '2026-09-10T09:45:00+05:30',
+              description: 'Zerodha Mutual Fund SIP Auto-Debit',
+              counterpartyName: 'Zerodha Broking Ltd',
+              counterpartyAccount: '50200091847201',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Investments & SIP',
+              type: 'debit',
+              amount: 34000,
+              balanceAfter: -1,
+              remarks: 'Nifty 50 Index & Flexi Cap Systematic Plan',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261015662019',
+              occurredAt: '2026-10-15T14:20:00+05:30',
+              description: 'Adani Electricity & Airtel Fiber Bill',
+              counterpartyName: 'Adani Electricity Mumbai Ltd',
+              counterpartyAccount: '002405019283',
+              counterpartyIfsc: 'ICIC0000024',
+              rail: 'IMPS',
+              category: 'Utilities & Bills',
+              type: 'debit',
+              amount: 6350,
+              balanceAfter: -1,
+              remarks: 'BBPS Consumer 102948571 + Broadband',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261102884210',
+              occurredAt: '2026-11-02T10:05:00+05:30',
+              description: 'November Salary & Diwali Bonus Credit',
+              counterpartyName: 'Tata Consultancy Services Payroll',
+              counterpartyAccount: '50200018492011',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'NEFT',
+              category: 'Salary & Income',
+              type: 'credit',
+              amount: 87000,
+              balanceAfter: -1,
+              remarks: 'NEFT/TCSL/SAL1126/FESTIVE BONUS',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261118449021',
+              occurredAt: '2026-11-18T17:40:00+05:30',
+              description: 'HDFC Millennia Credit Card Bill XX4821',
+              counterpartyName: 'HDFC Bank Credit Cards',
+              counterpartyAccount: '409200004821',
+              counterpartyIfsc: 'HDFC0000001',
+              rail: 'NEFT',
+              category: 'Dining & Retail',
+              type: 'debit',
+              amount: 40000,
+              balanceAfter: -1,
+              remarks: 'November Statement Auto-Settlement',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261204551290',
+              occurredAt: '2026-12-04T12:10:00+05:30',
+              description: 'Flat 1402 Prabhadevi Monthly Rent',
+              counterpartyName: 'Rajeshwari Holdings',
+              counterpartyAccount: '50100394812044',
+              counterpartyIfsc: 'HDFC0000240',
+              rail: 'IMPS',
+              category: 'Rent & Housing',
+              type: 'debit',
+              amount: 42000,
+              balanceAfter: -1,
+              remarks: 'December 2026 House Rent — Sea Breeze Towers',
+              flagged: false,
+            },
+            {
+              id: 'NXB20261214901245',
+              occurredAt: '2026-12-14T18:55:00+05:30',
+              description: 'ATM Cash Withdrawal — Nariman Point',
+              counterpartyName: 'Nariman Point ATM #042',
+              counterpartyAccount: '409200000042',
+              counterpartyIfsc: 'NEXA0001042',
+              rail: 'WITHDRAWAL',
+              category: 'Cash Withdrawal',
+              type: 'debit',
+              amount: 5000,
+              balanceAfter: -1,
+              remarks: 'Self Cash Withdrawal — Nariman Point Lobby ATM',
+              flagged: false,
+            },
+          ];
+
+      const batch1 = writeBatch(db);
+      if (isUntouchedDefault) {
+        batch1.update(doc(db, 'accounts', primaryAccId), {
+          balance: 184650,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const item of primaryLedger) {
+        batch1.set(doc(db, 'transactions', item.id), {
+          id: item.id,
+          accountId: primaryAccId,
+          userId: primaryUser.id,
+          senderUserId: primaryUser.id,
+          description: item.description,
+          counterpartyName: item.counterpartyName,
+          counterpartyAccount: item.counterpartyAccount,
+          counterpartyIfsc: item.counterpartyIfsc,
+          rail: item.rail,
+          category: item.category,
+          type: item.type,
+          amount: item.amount,
+          balanceAfter: item.balanceAfter,
+          status: 'completed',
+          remarks: item.remarks,
+          flagged: item.flagged,
+          occurredAt: Timestamp.fromDate(new Date(item.occurredAt)),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const existingBenSnap = await getDocs(
+        query(collection(db, 'beneficiaries'), where('userId', '==', primaryUser.id), limit(50))
+      );
+      const existingBenIds = new Set(existingBenSnap.docs.map((d) => d.id));
+
+      if (!existingBenIds.has('ben_rajeshwari_rent')) {
+        batch1.set(doc(db, 'beneficiaries', 'ben_rajeshwari_rent'), {
+          id: 'ben_rajeshwari_rent',
+          userId: primaryUser.id,
+          name: 'Rajeshwari Holdings',
+          nickname: 'Prabhadevi Landlord',
+          accountNumber: '50100394812044',
+          ifscCode: 'HDFC0000240',
+          bankName: 'HDFC Bank Ltd.',
+          isFavorite: true,
+          addedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch1.commit();
+
+      const batch2 = writeBatch(db);
+      if (!existingBenIds.has('ben_meera_deshmukh')) {
+        batch2.set(doc(db, 'beneficiaries', 'ben_meera_deshmukh'), {
+          id: 'ben_meera_deshmukh',
+          userId: primaryUser.id,
+          name: 'Meera Deshmukh',
+          nickname: 'Spouse — Home',
+          accountNumber: '002401583910',
+          ifscCode: 'ICIC0000024',
+          bankName: 'ICICI Bank Ltd.',
+          isFavorite: true,
+          addedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (!existingBenIds.has('ben_zerodha_sip')) {
+        batch2.set(doc(db, 'beneficiaries', 'ben_zerodha_sip'), {
+          id: 'ben_zerodha_sip',
+          userId: primaryUser.id,
+          name: 'Zerodha Broking Ltd',
+          nickname: 'Mutual Fund SIP',
+          accountNumber: '50200091847201',
+          ifscCode: 'HDFC0000240',
+          bankName: 'HDFC Bank Ltd.',
+          isFavorite: false,
+          addedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const retailTransactions = [
+        {
+          id: 'NXB20261201881001',
+          accountId: 'acc_priya_nair',
+          userId: 'usr_priya_nair',
+          occurredAt: '2026-12-01T09:50:00+05:30',
+          description: 'December Salary Credit — Infosys BPM',
+          counterpartyName: 'Infosys BPM Payroll',
+          counterpartyAccount: '002401998211',
+          counterpartyIfsc: 'ICIC0000024',
+          rail: 'NEFT',
+          category: 'Salary & Income',
+          type: 'credit',
+          amount: 125000,
+          remarks: 'NEFT/INFY/SAL1226/PRIYA NAIR',
+          flagged: false,
+        },
+        {
+          id: 'NXB20261206881002',
+          accountId: 'acc_priya_nair',
+          userId: 'usr_priya_nair',
+          occurredAt: '2026-12-06T15:10:00+05:30',
+          description: 'Indiranagar Apartment Maintenance & Rent',
+          counterpartyName: 'Prestige Shantiniketan RWA',
+          counterpartyAccount: '30194820194',
+          counterpartyIfsc: 'SBIN0000813',
+          rail: 'IMPS',
+          category: 'Rent & Housing',
+          type: 'debit',
+          amount: 32500,
+          remarks: 'December Villa Maintenance — Bengaluru',
+          flagged: false,
+        },
+        {
+          id: 'NXB20261125882001',
+          accountId: 'acc_rohan_kulkarni',
+          userId: 'usr_rohan_kulkarni',
+          occurredAt: '2026-11-25T11:20:00+05:30',
+          description: 'Statutory Audit & Tax Retainer Fee',
+          counterpartyName: 'Bajaj Finserv Advisory',
+          counterpartyAccount: '918020048192011',
+          counterpartyIfsc: 'UTIB0000037',
+          rail: 'IMPS',
+          category: 'Salary & Income',
+          type: 'credit',
+          amount: 64000,
+          remarks: 'Q3 Advisory Retainer — Pune Practice',
+          flagged: false,
+        },
+        {
+          id: 'NXB20261210882002',
+          accountId: 'acc_rohan_kulkarni',
+          userId: 'usr_rohan_kulkarni',
+          occurredAt: '2026-12-10T16:45:00+05:30',
+          description: 'LIC Housing Finance Home Loan EMI',
+          counterpartyName: 'LIC Housing Finance Ltd',
+          counterpartyAccount: '50200048192044',
+          counterpartyIfsc: 'HDFC0000240',
+          rail: 'NEFT',
+          category: 'Utilities & Bills',
+          type: 'debit',
+          amount: 18200,
+          remarks: 'Auto-ECS EMI #42 — Koregaon Park',
+          flagged: false,
+        },
+        {
+          id: 'NXB20261208883001',
+          accountId: 'acc_ananya_iyer',
+          userId: 'usr_ananya_iyer',
+          occurredAt: '2026-12-08T13:15:00+05:30',
+          description: 'Export Invoice #ITE-2026-884 Settlement',
+          counterpartyName: 'Lakshmi Mills Export Settlement',
+          counterpartyAccount: '30948102938',
+          counterpartyIfsc: 'SBIN0000800',
+          rail: 'RTGS',
+          category: 'Salary & Income',
+          type: 'credit',
+          amount: 245000,
+          remarks: 'RTGS High-Value Commercial Trade Settlement',
+          flagged: true,
+        },
+        {
+          id: 'NXB20261212883002',
+          accountId: 'acc_ananya_iyer',
+          userId: 'usr_ananya_iyer',
+          occurredAt: '2026-12-12T10:30:00+05:30',
+          description: 'Monthly GST Outward Tax Remittance',
+          counterpartyName: 'CBIC GST Portals Settlement',
+          counterpartyAccount: '30001928475',
+          counterpartyIfsc: 'SBIN0000300',
+          rail: 'IMPS',
+          category: 'Utilities & Bills',
+          type: 'debit',
+          amount: 48500,
+          remarks: 'GST PMT-06 Challan — Iyer Textiles Export',
+          flagged: false,
+        },
+      ];
+
+      for (const txItem of retailTransactions) {
+        batch2.set(doc(db, 'transactions', txItem.id), {
+          id: txItem.id,
+          accountId: txItem.accountId,
+          userId: txItem.userId,
+          senderUserId: txItem.userId,
+          description: txItem.description,
+          counterpartyName: txItem.counterpartyName,
+          counterpartyAccount: txItem.counterpartyAccount,
+          counterpartyIfsc: txItem.counterpartyIfsc,
+          rail: txItem.rail,
+          category: txItem.category,
+          type: txItem.type,
+          amount: txItem.amount,
+          balanceAfter: -1,
+          status: 'completed',
+          remarks: txItem.remarks,
+          flagged: txItem.flagged,
+          occurredAt: Timestamp.fromDate(new Date(txItem.occurredAt)),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch2.commit();
+    } catch (error) {
+      console.error('Genuine transaction history seeding warning:', error);
+    }
+  }, []);
+
+  const ensureDefaultBeneficiaries = useCallback(async (uid: string) => {
+    const seedMarkerKey = `nexabank_beneficiaries_seeded_${uid}`;
+    if (window.localStorage.getItem(seedMarkerKey) === '1') return;
+
+    try {
+      const existingSnap = await getDocs(
+        query(collection(db, 'beneficiaries'), where('userId', '==', uid), limit(1))
+      );
+      if (!existingSnap.empty) {
+        window.localStorage.setItem(seedMarkerKey, '1');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      for (const sample of SAMPLE_BENEFICIARIES) {
+        const benId = `ben_${uid}_${sample.suffix}`;
+        batch.set(doc(db, 'beneficiaries', benId), {
+          id: benId,
+          userId: uid,
+          name: sample.name,
+          nickname: sample.nickname,
+          accountNumber: sample.accountNumber,
+          ifscCode: sample.ifscCode,
+          bankName: sample.bankName,
+          isFavorite: sample.isFavorite,
+          status: 'active',
+          addedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      window.localStorage.setItem(seedMarkerKey, '1');
+    } catch (error) {
+      console.error('Sample beneficiary seeding warning:', error);
+    }
+  }, []);
+
+  const provisionAuthenticatedUser = useCallback(
+    async (fbUser: FirebaseUser): Promise<User> => {
+      const inFlight = provisioningPromisesRef.current.get(fbUser.uid);
+      if (inFlight) return inFlight;
+
+      const promise = (async (): Promise<User> => {
+        const uid = fbUser.uid;
+        const userRef = doc(db, 'users', uid);
+        let userSnap;
+        try {
+          userSnap = await getDoc(userRef);
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `users/${uid}`);
+        }
+
+        if (userSnap.exists()) {
+          const mapped = mapUserDoc(userSnap.id, userSnap.data() as Record<string, unknown>);
+          try {
+            await updateDoc(userRef, {
+              lastLoginAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Non-fatal if user is updating concurrently
+          }
+          await ensureDefaultBeneficiaries(uid);
+          return mapped;
+        }
+
+        const pendingMeta = pendingSignupMetaRef.current;
+        pendingSignupMetaRef.current = null;
+
+        const email = fbUser.email || 'customer@nexabank.in';
+        const fullName =
+          pendingMeta?.fullName?.trim() ||
+          fbUser.displayName?.trim() ||
+          email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) ||
+          'NexaBank Customer';
+        const phone = pendingMeta?.phone?.trim() || fbUser.phoneNumber || '';
+
+        const isAdminAccount =
+          fbUser.emailVerified && email.toLowerCase() === 'surajamrocksat@gmail.com';
+        const role = isAdminAccount ? ('admin' as const) : ('customer' as const);
+        const customerId = `CIF-${Math.floor(8860000 + Math.random() * 90000)}`;
+        const accountId = `acc_${uid.slice(0, 14)}`;
+        const accountNumber = generateAccountNumber([]);
+        const openingBalance = 50000;
+        const txId = generateTransactionId();
+        const ntfId = `ntf_welcome_${uid.slice(0, 12)}`;
+        const audId = `aud_register_${uid.slice(0, 12)}`;
+
+        try {
+          const created = await runTransaction(db, async (tx) => {
+            const checkSnap = await tx.get(userRef);
+            if (checkSnap.exists()) {
+              return mapUserDoc(checkSnap.id, checkSnap.data() as Record<string, unknown>);
+            }
+
+            tx.set(userRef, {
+              id: uid,
+              fullName,
+              email,
+              phone,
+              address: 'Registered NexaBank Residential Address',
+              city: 'Mumbai, Maharashtra',
+              role,
+              status: 'active',
+              twoFactorEnabled: true,
+              loginAlertsEnabled: true,
+              emailNotificationsEnabled: true,
+              customerId,
+              kycStatus: 'verified',
+              accountTier: 'Preferred',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+              lastLoginAt: serverTimestamp(),
+            });
+
+            tx.set(doc(db, 'accounts', accountId), {
+              id: accountId,
+              userId: uid,
+              accountNumber,
+              ifscCode: 'NEXA0001042',
+              branchName: 'Nariman Point Flagship Branch, Mumbai',
+              accountType: 'Savings Advantage',
+              balance: openingBalance,
+              dailyTransferLimit: 250000,
+              status: 'active',
+              openedAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.set(doc(db, 'accountDirectory', accountNumber), {
+              accountNumber,
+              accountId,
+              userId: uid,
+              ownerName: fullName,
+              ifscCode: 'NEXA0001042',
+              status: 'active',
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.set(doc(db, 'transactions', txId), {
+              id: txId,
+              accountId,
+              userId: uid,
+              senderUserId: uid,
+              description: 'Opening Balance Credit',
+              counterpartyName: 'NexaBank India Treasury',
+              counterpartyAccount: '409200000001',
+              counterpartyIfsc: 'NEXA0001042',
+              rail: 'DEPOSIT',
+              category: 'Cash Deposit',
+              type: 'credit',
+              amount: openingBalance,
+              balanceAfter: openingBalance,
+              status: 'completed',
+              remarks: 'Initial Savings Advantage welcome credit',
+              flagged: false,
+              occurredAt: serverTimestamp(),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.set(doc(db, 'notifications', ntfId), {
+              id: ntfId,
+              userId: uid,
+              senderUserId: uid,
+              category: 'account_activity',
+              title: 'Welcome to NexaBank India',
+              message: `Your Savings Advantage account (${maskAccountNumber(accountNumber)}) is active with ${formatINR(openingBalance)} opening balance.`,
+              read: false,
+              relatedTransactionId: txId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.set(doc(db, 'auditLogs', audId), {
+              id: audId,
+              actorId: uid,
+              actorName: fullName,
+              actorRole: role,
+              action: 'USER_REGISTERED',
+              target: accountNumber,
+              details: `Provisioned ${role} profile and account ${maskAccountNumber(accountNumber)}.`,
+              severity: 'info',
+              createdAt: serverTimestamp(),
+            });
+
+            const nowIso = new Date().toISOString();
+            return {
+              id: uid,
+              fullName,
+              email,
+              phone,
+              address: 'Registered NexaBank Residential Address',
+              city: 'Mumbai, Maharashtra',
+              role,
+              status: 'active' as const,
+              createdAt: nowIso,
+              lastLoginAt: nowIso,
+              twoFactorEnabled: true,
+              loginAlertsEnabled: true,
+              emailNotificationsEnabled: true,
+              customerId,
+              kycStatus: 'verified' as const,
+              accountTier: 'Preferred' as const,
+            };
+          });
+
+          await ensureDefaultBeneficiaries(uid);
+          return created;
+        } catch (error) {
+          handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
+        }
+      })();
+
+      provisioningPromisesRef.current.set(fbUser.uid, promise);
+      try {
+        return await promise;
+      } finally {
+        provisioningPromisesRef.current.delete(fbUser.uid);
+      }
+    },
+    [ensureDefaultBeneficiaries]
+  );
+
+  // Firebase Authentication State Listener
   useEffect(() => {
     let active = true;
-    const bootstrap = async () => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      setFirebaseUser(fbUser);
+
+      if (!fbUser) {
+        setCurrentUser(null);
+        setUsers([]);
+        setAccounts([]);
+        setRawTransactions([]);
+        setBeneficiaries([]);
+        setNotifications([]);
+        setAuditLogs([]);
+        setSupportTickets([]);
+        setWorkspaceError(null);
+        setWorkspaceMode('customer');
+        seenNotifIdsRef.current.clear();
+        initialNotifSyncDoneRef.current = false;
+        setAuthReady(true);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       setWorkspaceError(null);
       try {
-        const profile = await ensureWorkspaceUser();
+        const profile = await provisionAuthenticatedUser(fbUser);
         if (!active) return;
         setCurrentUser(profile);
-        void ensureIndianCustomerDirectory(profile.id);
+        if (fbUser.emailVerified && (profile.role === 'admin' || fbUser.email?.toLowerCase() === 'surajamrocksat@gmail.com')) {
+          await ensureIndianCustomerDirectory(profile.id);
+          await ensureGenuineTransactionHistory(profile);
+        }
       } catch (error) {
         if (!active) return;
-        console.error('Failed to load NexaBank workspace:', error);
+        console.error('Failed to load authenticated NexaBank profile:', error);
         setWorkspaceError(
-          formatPermissionOrGenericError(error, 'Could not connect to NexaBank cloud database.')
+          formatPermissionOrGenericError(error, 'Could not load your NexaBank profile.')
         );
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setAuthReady(true);
+          setLoading(false);
+        }
       }
-    };
-    void bootstrap();
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [ensureWorkspaceUser, ensureIndianCustomerDirectory]);
+  }, [provisionAuthenticatedUser, ensureIndianCustomerDirectory, ensureGenuineTransactionHistory]);
 
-  // Real-time Firestore subscriptions for Customer Dashboard & Admin Console
+  // Real-time Firestore subscriptions (strictly scoped by role & UID)
   useEffect(() => {
-    if (loading || !currentUser) return;
+    if (!authReady || loading || !firebaseUser || !currentUser) return;
 
     const uid = currentUser.id;
+    const isVerifiedAdmin = Boolean(
+      firebaseUser.emailVerified &&
+        (currentUser.role === 'admin' || firebaseUser.email?.toLowerCase() === 'surajamrocksat@gmail.com')
+    );
     const unsubscribers: Array<() => void> = [];
 
     // 1. Live active profile listener
@@ -945,7 +1587,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
-    // 3. Beneficiaries for the active workspace profile
+    // 3. Beneficiaries owned by current user
     unsubscribers.push(
       onSnapshot(
         query(collection(db, 'beneficiaries'), where('userId', '==', uid), limit(100)),
@@ -958,22 +1600,29 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
-    // 4. Bank-wide collections for transfers & Admin Console
-    unsubscribers.push(
-      onSnapshot(
-        query(collection(db, 'users'), limit(150)),
-        (snap) => {
-          setUsers(snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>)));
-        },
-        (err) => {
-          handleFirestoreError(err, OperationType.LIST, 'users');
-        }
-      )
-    );
+    // 4. Users directory (Admin sees all; Customer sees only self)
+    if (isVerifiedAdmin) {
+      unsubscribers.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(150)),
+          (snap) => {
+            setUsers(snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>)));
+          },
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'users');
+          }
+        )
+      );
+    } else {
+      setUsers([currentUser]);
+    }
 
+    // 5. Accounts (Admin sees all; Customer sees strictly own accounts)
     unsubscribers.push(
       onSnapshot(
-        query(collection(db, 'accounts'), limit(150)),
+        isVerifiedAdmin
+          ? query(collection(db, 'accounts'), limit(150))
+          : query(collection(db, 'accounts'), where('userId', '==', uid), limit(50)),
         (snap) => {
           setAccounts(snap.docs.map((d) => mapAccountDoc(d.id, d.data() as Record<string, unknown>)));
         },
@@ -983,9 +1632,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
+    // 6. Transactions (Admin sees all; Customer sees strictly own ledger)
     unsubscribers.push(
       onSnapshot(
-        query(collection(db, 'transactions'), limit(200)),
+        isVerifiedAdmin
+          ? query(collection(db, 'transactions'), limit(200))
+          : query(collection(db, 'transactions'), where('userId', '==', uid), limit(200)),
         (snap) => {
           setRawTransactions(snap.docs.map((d) => mapTransactionDoc(d.id, d.data() as Record<string, unknown>)));
         },
@@ -995,9 +1647,12 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
+    // 7. Notifications (Admin sees all; Customer sees strictly own notifications)
     unsubscribers.push(
       onSnapshot(
-        query(collection(db, 'notifications'), limit(150)),
+        isVerifiedAdmin
+          ? query(collection(db, 'notifications'), limit(150))
+          : query(collection(db, 'notifications'), where('userId', '==', uid), limit(150)),
         (snap) => {
           const list = snap.docs.map((d) => mapNotificationDoc(d.id, d.data() as Record<string, unknown>));
           setNotifications(list);
@@ -1026,24 +1681,32 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
-    unsubscribers.push(
-      onSnapshot(
-        query(collection(db, 'auditLogs'), limit(150)),
-        (snap) => {
-          const logs = snap.docs
-            .map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>))
-            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-          setAuditLogs(logs);
-        },
-        (err) => {
-          handleFirestoreError(err, OperationType.LIST, 'auditLogs');
-        }
-      )
-    );
+    // 8. Audit Logs (Admin only)
+    if (isVerifiedAdmin) {
+      unsubscribers.push(
+        onSnapshot(
+          query(collection(db, 'auditLogs'), limit(150)),
+          (snap) => {
+            const logs = snap.docs
+              .map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>))
+              .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+            setAuditLogs(logs);
+          },
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'auditLogs');
+          }
+        )
+      );
+    } else {
+      setAuditLogs([]);
+    }
 
+    // 9. Support Tickets (Admin sees all; Customer sees strictly own tickets)
     unsubscribers.push(
       onSnapshot(
-        query(collection(db, 'supportTickets'), limit(100)),
+        isVerifiedAdmin
+          ? query(collection(db, 'supportTickets'), limit(100))
+          : query(collection(db, 'supportTickets'), where('userId', '==', uid), limit(100)),
         (snap) => {
           const tickets = snap.docs
             .map((d) => mapSupportTicketDoc(d.id, d.data() as Record<string, unknown>))
@@ -1059,7 +1722,113 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => {
       for (const unsub of unsubscribers) unsub();
     };
-  }, [loading, currentUser?.id, pushToast]);
+  }, [authReady, loading, firebaseUser, currentUser?.id, currentUser?.role, pushToast]);
+
+  // --- AUTHENTICATION ACTIONS ---
+  const loginWithEmail = useCallback(
+    async (email: string, password: string, rememberMe: boolean): Promise<ActionResult> => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: 'Please enter a valid email address.' };
+      }
+      if (!password) {
+        return { ok: false, error: 'Please enter your password.' };
+      }
+      try {
+        await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        pushToast({ type: 'success', sound: 'login', title: 'Welcome back to NexaBank' });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: formatAuthError(err, 'Sign-in failed. Please try again.') };
+      }
+    },
+    [pushToast]
+  );
+
+  const signupWithEmail = useCallback(
+    async (input: {
+      fullName: string;
+      email: string;
+      phone: string;
+      password: string;
+      confirmPassword: string;
+    }): Promise<ActionResult> => {
+      const fullName = input.fullName.trim();
+      const cleanEmail = input.email.trim().toLowerCase();
+      const phone = input.phone.trim();
+      if (fullName.length < 2) {
+        return { ok: false, error: 'Full name must be at least 2 characters.' };
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: 'Enter a valid email address.' };
+      }
+      if (phone.replace(/\D/g, '').length < 10) {
+        return { ok: false, error: 'Enter a valid 10-digit mobile number.' };
+      }
+      if (input.password.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters.' };
+      }
+      if (input.password !== input.confirmPassword) {
+        return { ok: false, error: 'Passwords do not match.' };
+      }
+
+      try {
+        await setPersistence(auth, browserLocalPersistence);
+        pendingSignupMetaRef.current = { fullName, phone };
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, input.password);
+        await updateFirebaseAuthProfile(cred.user, { displayName: fullName });
+        await provisionAuthenticatedUser(cred.user);
+        pushToast({
+          type: 'success',
+          sound: 'login',
+          title: 'Account created',
+          description: `Welcome to NexaBank, ${fullName}.`,
+        });
+        return { ok: true };
+      } catch (err) {
+        pendingSignupMetaRef.current = null;
+        return { ok: false, error: formatAuthError(err, 'Could not create your account.') };
+      }
+    },
+    [provisionAuthenticatedUser, pushToast]
+  );
+
+  const loginWithGoogle = useCallback(
+    async (rememberMe = true): Promise<ActionResult> => {
+      try {
+        await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
+        await signInWithPopup(auth, googleProvider);
+        pushToast({ type: 'success', sound: 'login', title: 'Signed in with Google' });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: formatAuthError(err, 'Google sign-in failed.') };
+      }
+    },
+    [pushToast]
+  );
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<ActionResult> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { ok: false, error: 'Enter a valid email address to reset your password.' };
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: formatAuthError(err, 'Could not send password reset email.') };
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await signOut(auth);
+      pushToast({ type: 'info', sound: 'logout', title: 'Signed out of NexaBank' });
+    } catch (error) {
+      console.error('Sign out error:', error);
+    }
+  }, [pushToast]);
 
   const transactions = useMemo(() => {
     const resolved = resolveTransactionBalances(accounts, rawTransactions);
@@ -1363,6 +2132,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
               ifscCode: internalTarget ? internalTarget.ifscCode : normalizedIfsc,
               bankName: internalTarget ? 'NexaBank India' : input.beneficiaryBankName?.trim() || 'External Bank',
               isFavorite: false,
+              status: 'active',
               addedAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -1755,7 +2525,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ifscCode: string;
       bankName: string;
     }): Promise<ActionResult<Beneficiary>> => {
-      if (!currentUser) return { ok: false, error: 'Workspace profile is initializing. Please try again.' };
+      if (!currentUser) return { ok: false, error: 'Please sign in to add a beneficiary.' };
       const cleanedAcct = data.accountNumber.replace(/\D/g, '');
       const normalizedIfsc = data.ifscCode.trim().toUpperCase();
 
@@ -1783,6 +2553,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ifscCode: normalizedIfsc,
         bankName: data.bankName.trim() || 'NexaBank India',
         isFavorite: false,
+        status: 'active',
         addedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1814,6 +2585,7 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ifscCode: normalizedIfsc,
         bankName: data.bankName.trim() || 'NexaBank India',
         isFavorite: false,
+        status: 'active',
         addedAt: new Date().toISOString(),
       };
 
@@ -1824,6 +2596,66 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         description: `${created.name} is ready for transfers.`,
       });
       return { ok: true, data: created };
+    },
+    [currentUser, beneficiaries, pushToast]
+  );
+
+  const updateBeneficiary = useCallback(
+    async (
+      beneficiaryId: string,
+      data: {
+        name: string;
+        nickname: string;
+        accountNumber: string;
+        ifscCode: string;
+        bankName: string;
+        status: 'active' | 'inactive';
+      }
+    ): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'Please sign in to edit beneficiaries.' };
+      const existing = beneficiaries.find((b) => b.id === beneficiaryId && b.userId === currentUser.id);
+      if (!existing) return { ok: false, error: 'Beneficiary not found.' };
+
+      const cleanedAcct = data.accountNumber.replace(/\D/g, '');
+      const normalizedIfsc = data.ifscCode.trim().toUpperCase();
+      if (!data.name.trim()) return { ok: false, error: 'Beneficiary full name is required.' };
+      if (cleanedAcct.length < 9 || cleanedAcct.length > 18) {
+        return { ok: false, error: 'Account number must be 9 to 18 digits.' };
+      }
+      if (!validateIFSC(normalizedIfsc)) {
+        return { ok: false, error: 'Enter a valid 11-character IFSC code.' };
+      }
+      if (!data.bankName.trim()) {
+        return { ok: false, error: 'Bank name is required.' };
+      }
+      if (
+        beneficiaries.some(
+          (b) => b.id !== beneficiaryId && b.userId === currentUser.id && b.accountNumber === cleanedAcct
+        )
+      ) {
+        return { ok: false, error: 'Another beneficiary already uses this account number.' };
+      }
+
+      try {
+        await updateDoc(doc(db, 'beneficiaries', beneficiaryId), {
+          name: data.name.trim(),
+          nickname: data.nickname.trim() || data.name.trim().split(' ')[0],
+          accountNumber: cleanedAcct,
+          ifscCode: normalizedIfsc,
+          bankName: data.bankName.trim(),
+          status: data.status,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast({
+          type: 'success',
+          sound: 'beneficiary',
+          title: 'Beneficiary updated',
+          description: `${data.name.trim()} changes saved.`,
+        });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: formatPermissionOrGenericError(error, 'Could not update beneficiary.') };
+      }
     },
     [currentUser, beneficiaries, pushToast]
   );
@@ -2794,6 +3626,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     () => ({
       store,
       loading,
+      authReady,
+      firebaseUser,
       workspaceError,
       currentUser,
       isAdminUser,
@@ -2812,11 +3646,17 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       soundEnabled,
       setSoundEnabled,
+      loginWithEmail,
+      signupWithEmail,
+      loginWithGoogle,
+      sendPasswordReset,
+      logout,
       lookupInternalAccount,
       executeTransfer,
       simulateDeposit,
       simulateWithdrawal,
       addBeneficiary,
+      updateBeneficiary,
       removeBeneficiary,
       toggleBeneficiaryFavorite,
       markNotificationRead,
@@ -2838,6 +3678,8 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [
       store,
       loading,
+      authReady,
+      firebaseUser,
       workspaceError,
       currentUser,
       isAdminUser,
@@ -2854,11 +3696,17 @@ export const BankingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       soundEnabled,
       setSoundEnabled,
+      loginWithEmail,
+      signupWithEmail,
+      loginWithGoogle,
+      sendPasswordReset,
+      logout,
       lookupInternalAccount,
       executeTransfer,
       simulateDeposit,
       simulateWithdrawal,
       addBeneficiary,
+      updateBeneficiary,
       removeBeneficiary,
       toggleBeneficiaryFavorite,
       markNotificationRead,

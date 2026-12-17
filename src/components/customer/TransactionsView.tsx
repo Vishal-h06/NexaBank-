@@ -323,10 +323,10 @@ export const TransactionsView: React.FC = () => {
                       <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-muted)] whitespace-nowrap">
                         {formatDateTime(tx.timestamp)}
                       </td>
-                      <td className="py-3 px-3 max-w-[270px]">
+                      <td className="py-3 px-3 max-w-[290px]">
                         <p className="font-medium text-[var(--nb-ink)] truncate">{tx.description}</p>
                         <p className="text-[11px] text-[var(--nb-muted)] truncate">
-                          {tx.rail} · {tx.remarks}
+                          {tx.rail} · {tx.counterpartyName} ({tx.counterpartyIfsc})
                         </p>
                       </td>
                       <td className="py-3 px-3 text-[var(--nb-muted)] whitespace-nowrap">{tx.category}</td>

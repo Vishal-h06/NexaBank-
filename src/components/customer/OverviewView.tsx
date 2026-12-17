@@ -17,6 +17,7 @@ import {
   formatDateTime,
   formatINR,
   getGreeting,
+  maskAadhaarLast4,
   maskAccountNumber,
   maskPAN,
 } from '../../utils/formatters';
@@ -92,7 +93,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const firstName = currentUser.fullName.split(' ')[0];
   const favoriteBeneficiaries = userBeneficiaries.filter((b) => b.isFavorite).slice(0, 3);
-  const recentTxs = scopedTransactions.slice(0, 6);
+  const recentTxs = scopedTransactions.slice(0, 8);
 
   return (
     <div className="space-y-6">
@@ -287,6 +288,77 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
       </section>
 
+      {/* Customer Profile & KYC Details */}
+      <section className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-[var(--nb-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[15px] font-bold text-[var(--nb-ink)]">Customer Profile &amp; KYC Details</h3>
+            <p className="text-xs text-[var(--nb-muted)] mt-0.5">
+              CIF <span className="font-mono text-[var(--nb-ink)]">{currentUser.customerId}</span>
+              {currentUser.accountTier && (
+                <>
+                  {' '}
+                  · <span className="font-semibold text-[var(--nb-brand-text)]">{currentUser.accountTier}</span>{' '}
+                  Relationship
+                </>
+              )}{' '}
+              ·{' '}
+              <span className="font-semibold text-[var(--nb-success)]">
+                {currentUser.kycStatus === 'pending' ? 'KYC Pending' : 'Full KYC Verified'}
+              </span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="text-xs font-semibold text-[var(--nb-link)] hover:text-[var(--nb-brand-text)] inline-flex items-center gap-1 self-start sm:self-auto whitespace-nowrap"
+          >
+            <span>Edit Profile &amp; KYC</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-xs">
+          <div>
+            <p className="text-[11px] font-medium text-[var(--nb-muted)]">Account Holder</p>
+            <p className="font-semibold text-[var(--nb-ink)] mt-1">{currentUser.fullName}</p>
+            <p className="text-[var(--nb-muted)] mt-0.5">
+              {currentUser.occupation || 'Retail Banking Customer'}
+              {currentUser.dateOfBirth ? ` · DOB ${formatDateOnly(currentUser.dateOfBirth)}` : ''}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-medium text-[var(--nb-muted)]">Registered Contact</p>
+            <p className="font-mono font-medium text-[var(--nb-ink)] mt-1">{currentUser.phone || 'Not provided'}</p>
+            <p className="text-[var(--nb-muted)] mt-0.5 truncate">{currentUser.email}</p>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-medium text-[var(--nb-muted)]">Communication Address</p>
+            <p className="font-medium text-[var(--nb-ink)] mt-1">
+              {currentUser.address || 'Not provided'}
+            </p>
+            <p className="text-[var(--nb-muted)] mt-0.5">{currentUser.city || 'India'}</p>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-medium text-[var(--nb-muted)]">Statutory KYC &amp; Nominee</p>
+            <p className="font-mono font-medium text-[var(--nb-ink)] mt-1">
+              PAN {maskPAN(currentUser.panNumber)} · Aadhaar {maskAadhaarLast4(currentUser.aadhaarLast4)}
+            </p>
+            <p className="text-[var(--nb-muted)] mt-0.5">
+              Nominee:{' '}
+              <span className="text-[var(--nb-ink)] font-medium">
+                {currentUser.nomineeName
+                  ? `${currentUser.nomineeName}${currentUser.nomineeRelation ? ` (${currentUser.nomineeRelation})` : ''}`
+                  : 'Not registered'}
+              </span>
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Analytical Section: Monthly Activity Chart + Account Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <section className="lg:col-span-8 bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 flex flex-col justify-between">
@@ -358,6 +430,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </dd>
               </div>
               <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[var(--nb-muted)]">Registered Beneficiaries</dt>
+                <dd className="font-mono tabular-nums font-semibold text-[var(--nb-ink)]">
+                  {userBeneficiaries.length}
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
                 <dt className="text-[var(--nb-muted)]">Registered Nominee</dt>
                 <dd className="text-[var(--nb-ink)] font-medium text-right truncate max-w-[180px]">
                   {currentUser.nomineeName
@@ -370,7 +448,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
           <div className="mt-5 pt-4 border-t border-[var(--nb-border)]">
             <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-semibold text-[var(--nb-ink)]">Quick Transfer Payees</span>
+              <span className="text-xs font-semibold text-[var(--nb-ink)]">
+                Quick Transfer Payees ({userBeneficiaries.length})
+              </span>
               <button
                 type="button"
                 onClick={() => onNavigate('beneficiaries')}
@@ -471,10 +551,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <td className="py-3 px-3 font-mono tabular-nums text-[var(--nb-muted)] whitespace-nowrap">
                         {formatDateTime(tx.timestamp)}
                       </td>
-                      <td className="py-3 px-3 max-w-[260px]">
+                      <td className="py-3 px-3 max-w-[290px]">
                         <p className="font-medium text-[var(--nb-ink)] truncate">{tx.description}</p>
                         <p className="text-[11px] text-[var(--nb-muted)] truncate">
-                          {tx.rail} · {tx.counterpartyName}
+                          {tx.rail} · {tx.counterpartyName} ({tx.counterpartyIfsc})
                         </p>
                       </td>
                       <td className="py-3 px-3 text-[var(--nb-muted)] whitespace-nowrap">{tx.category}</td>

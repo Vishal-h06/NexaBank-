@@ -4,6 +4,7 @@ import { useBanking } from '../../context/BankingContext';
 import { AccountType } from '../../types/banking';
 import {
   formatDateOnly,
+  formatDateTime,
   formatINR,
   maskAccountNumber,
   maskAadhaarLast4,
@@ -13,7 +14,7 @@ import { Avatar } from '../shared/Avatar';
 import { StatusText } from '../shared/StatusText';
 
 export const AdminCustomersView: React.FC = () => {
-  const { store, adminToggleUserStatus, adminCreateCustomer } = useBanking();
+  const { store, adminToggleUserStatus, adminCreateCustomer, setSelectedReceiptTx } = useBanking();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [showCreate, setShowCreate] = useState(false);
@@ -332,10 +333,13 @@ export const AdminCustomersView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--nb-border)]">
-              {customers.map((user) => {
+              {customers.map((user, idx) => {
                 const accs = store.accounts.filter((a) => a.userId === user.id);
+                const userTxs = store.transactions
+                  .filter((t) => t.userId === user.id)
+                  .slice(0, 8);
                 const totalBal = accs.reduce((s, a) => s + a.balance, 0);
-                const isExpanded = expandedUserId === user.id;
+                const isExpanded = expandedUserId === null ? idx === 0 : expandedUserId === user.id;
                 return (
                   <React.Fragment key={user.id}>
                     <tr className="hover:bg-[var(--nb-surface-hover)]">
@@ -374,7 +378,7 @@ export const AdminCustomersView: React.FC = () => {
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setExpandedUserId(isExpanded ? null : user.id)}
+                            onClick={() => setExpandedUserId(isExpanded ? '__NONE__' : user.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--nb-ink)] border border-[var(--nb-border)] hover:bg-[var(--nb-surface-subtle)] rounded transition-colors"
                           >
                             <span>Details</span>
@@ -396,7 +400,7 @@ export const AdminCustomersView: React.FC = () => {
                     </tr>
                     {isExpanded && (
                       <tr className="bg-[var(--nb-surface-subtle)]">
-                        <td colSpan={8} className="px-6 py-4">
+                        <td colSpan={8} className="px-6 py-4 space-y-4">
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                             <div>
                               <p className="text-[var(--nb-muted)]">Residential Address</p>
@@ -441,6 +445,73 @@ export const AdminCustomersView: React.FC = () => {
                                 </div>
                               )}
                             </div>
+                          </div>
+
+                          <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-md overflow-hidden">
+                            <div className="px-4 py-2.5 border-b border-[var(--nb-border)] flex items-center justify-between">
+                              <p className="text-[11px] font-semibold text-[var(--nb-ink)]">
+                                Customer Transaction History ({userTxs.length} recent)
+                              </p>
+                              <span className="text-[11px] text-[var(--nb-muted)]">
+                                Click any transaction to inspect voucher
+                              </span>
+                            </div>
+                            {userTxs.length === 0 ? (
+                              <p className="px-4 py-3 text-xs text-[var(--nb-muted)]">
+                                No transactions recorded for this customer yet.
+                              </p>
+                            ) : (
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse text-xs">
+                                  <thead>
+                                    <tr className="border-b border-[var(--nb-border)] bg-[var(--nb-surface-subtle)] text-[11px] font-semibold text-[var(--nb-muted)]">
+                                      <th className="py-2 pl-4 pr-2">UTR / ID</th>
+                                      <th className="py-2 px-2">Date &amp; Time</th>
+                                      <th className="py-2 px-2">Particulars</th>
+                                      <th className="py-2 px-2 text-right">Amount</th>
+                                      <th className="py-2 px-2 text-right">Balance</th>
+                                      <th className="py-2 pl-2 pr-4 text-right">Status</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[var(--nb-border)]">
+                                    {userTxs.map((tx) => (
+                                      <tr
+                                        key={tx.id}
+                                        onClick={() => setSelectedReceiptTx(tx)}
+                                        className="hover:bg-[var(--nb-surface-hover)] cursor-pointer"
+                                      >
+                                        <td className="py-2 pl-4 pr-2 font-mono text-[var(--nb-link)] whitespace-nowrap">
+                                          {tx.id}
+                                        </td>
+                                        <td className="py-2 px-2 font-mono text-[var(--nb-muted)] whitespace-nowrap">
+                                          {formatDateTime(tx.timestamp)}
+                                        </td>
+                                        <td className="py-2 px-2 max-w-[260px]">
+                                          <p className="font-medium text-[var(--nb-ink)] truncate">{tx.description}</p>
+                                          <p className="text-[11px] text-[var(--nb-muted)] truncate">
+                                            {tx.rail} · {tx.counterpartyName} ({tx.counterpartyIfsc})
+                                          </p>
+                                        </td>
+                                        <td
+                                          className={`py-2 px-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                                            tx.type === 'credit' ? 'text-[var(--nb-success)]' : 'text-[var(--nb-error)]'
+                                          }`}
+                                        >
+                                          {tx.type === 'credit' ? '+' : '-'}
+                                          {formatINR(tx.amount)}
+                                        </td>
+                                        <td className="py-2 px-2 text-right font-mono tabular-nums text-[var(--nb-ink)] whitespace-nowrap">
+                                          {formatINR(tx.balanceAfter)}
+                                        </td>
+                                        <td className="py-2 pl-2 pr-4 text-right">
+                                          <StatusText status={tx.status} />
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
                           </div>
                         </td>
                       </tr>

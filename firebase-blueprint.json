@@ -140,6 +140,7 @@
         "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
         "remarks": { "type": "string", "minLength": 0, "maxLength": 240 },
         "flagged": { "type": "boolean" },
+        "occurredAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -177,6 +178,7 @@
         "ifscCode": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$" },
         "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "isFavorite": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
         "addedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
