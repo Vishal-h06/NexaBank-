@@ -527,13 +527,12 @@ export const SettingsView: React.FC = () => {
           <div className="bg-[var(--nb-surface)] border border-[var(--nb-border)] rounded-lg p-6 space-y-3">
             <div className="flex items-center gap-2 pb-3 border-b border-[var(--nb-border)]">
               <ShieldCheck className="w-4 h-4 text-[var(--nb-success)]" />
-              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Identity & Cloud Synchronization</h3>
+              <h3 className="text-sm font-bold text-[var(--nb-ink)]">Identity &amp; Session Status</h3>
             </div>
             <p className="text-xs text-[var(--nb-muted)] leading-relaxed">
               Your NexaBank workspace (<span className="font-mono text-[var(--nb-ink)]">{currentUser.email}</span>)
-              is connected directly to Firebase Firestore. All account balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}),
-              beneficiaries, and transaction ledgers are stored permanently in the centralized cloud
-              database and sync automatically across your devices.
+              is authenticated with Firebase Authentication. Your active account balances ({formatINR(userAccounts.reduce((s, a) => s + a.balance, 0))}),
+              beneficiaries, and transaction history are persisted locally in this browser session.
             </p>
           </div>
         </div>

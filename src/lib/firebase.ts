@@ -1,39 +1,33 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
+import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import defaultFirebaseConfig from '../../firebase-applet-config.json';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || defaultFirebaseConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || defaultFirebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || defaultFirebaseConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || defaultFirebaseConfig.storageBucket,
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || defaultFirebaseConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || defaultFirebaseConfig.appId,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAI21S4gZoVIL24LT3H8Mwr4ZO63pmGlXw',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'nexabank-3a247.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'nexabank-3a247',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'nexabank-3a247.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '409449343042',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:409449343042:web:e36f7c3e58407cf1d9a5db',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-48JNFFX963',
 };
 
-const firestoreDatabaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID || defaultFirebaseConfig.firestoreDatabaseId;
-
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-
+export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
-
-let connectionChecked = false;
-
-export async function testFirestoreConnection(): Promise<void> {
-  if (connectionChecked) return;
-  connectionChecked = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Firestore connection offline: please verify Firebase configuration.');
-    }
-  }
+let analyticsInstance: Analytics | null = null;
+if (typeof window !== 'undefined') {
+  isSupported()
+    .then((supported) => {
+      if (supported) {
+        analyticsInstance = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics is optional and may be unsupported in restricted environments
+    });
 }
+
+export const getFirebaseAnalytics = (): Analytics | null => analyticsInstance;
